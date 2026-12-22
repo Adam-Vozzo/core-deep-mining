@@ -10,7 +10,7 @@
     if (ver) ver.textContent = "CORE " + (G.BUILD || "");
     if (window.console) console.log("CORE build " + (G.BUILD || "?"));
     // Register the service worker -> installable PWA + offline play.
-    if ("serviceWorker" in navigator) {
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
       navigator.serviceWorker.register("sw.js").catch(function () {});
     }
   }

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CORE · Dock study</title>
+<style>
+:root{color-scheme:dark;--amber:#ffb756;--teal:#7ceadd;--paper:#ffedd1;--quiet:#d0b694;--line:#48331e;--mono:var(--font-mono,Consolas,monospace);--ui:var(--font-sans,"Segoe UI",sans-serif)}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 var(--ui);color:var(--foreground,#332718)}
+main{max-width:800px;margin:auto}
+button{cursor:pointer;font:inherit;color:inherit;background:none;border:none;padding:0;min-height:42px}
+button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+button:disabled{cursor:default}
+.game{padding:16px;border-radius:var(--radius,12px);background:#100d0a;color:var(--paper);font-variant-numeric:tabular-nums}
+header,nav,.row,.tools,.tools>div,.stock,.split{display:flex;align-items:center;gap:12px}
+header,.row,.tools,.split{justify-content:space-between}
+header{padding:0 2px 12px}
+b,h1,h2,p{margin:0}
+h1{font:750 18px var(--mono);letter-spacing:.08em}
+.stock,.tag,.price,.value,nav,button,.tools{font:600 13px/1.35 var(--mono)} .stock .price{font-size:inherit}
+.stock{gap:15px;font-size:16px;white-space:nowrap}
+.gold,.price{color:var(--amber)}
+.blue{color:var(--teal)}
+.rare{color:#e0cafe}
+nav{gap:0;border-block:1px solid var(--line);color:var(--quiet)}
+nav button{flex:1;min-height:44px}
+nav [aria-pressed=true]{background:linear-gradient(#251a1000,#36230f);color:var(--amber);box-shadow:0 2px var(--amber)}
+.tag{text-transform:uppercase;font-size:11px;letter-spacing:.14em;font-weight:700}
+.scene{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;padding:16px 0 14px;align-items:center}
+svg{width:100%;height:auto;display:block}
+h2{font-size:23px;line-height:1.17;margin:6px 0 8px;letter-spacing:-.025em}
+p{color:var(--quiet);font-size:14px}
+.row{padding:13px 1px;border-top:1px solid var(--line)}
+.row b{display:block;font-size:16px}
+.row p{margin-top:3px}
+.action{flex-shrink:0;text-align:right;display:grid;gap:5px;justify-items:end}
+.primary,.alt{padding:9px 14px;border-radius:5px;min-height:40px}
+.primary{background:var(--amber);color:#231407}
+.alt{border:1px solid #866039;color:var(--amber)}
+button:hover:not(:disabled){filter:brightness(1.16)}
+.primary:disabled{background:#2b2018;color:#e2c2a3;border:1px solid #56402b}
+.warn{color:#ffad8d}
+.bar{display:flex;gap:2px;margin-top:8px;max-width:265px}
+.bar i{height:5px;background:#473322;flex:1}
+.bar i.on{background:var(--amber)}
+.footer{padding:11px 12px;background:#14221e;border-left:2px solid var(--teal);font-size:13px;color:#b8ded2;min-height:42px}
+.tools{font-size:12px;gap:8px;margin-top:5px;color:inherit;flex-wrap:wrap}
+.tools button{text-decoration:underline;text-underline-offset:3px;min-height:36px}
+.tools>div{gap:14px}
+.split{padding:12px 0;gap:10px}
+.split div{flex:1}
+.value{font-size:19px;color:var(--teal)}
+@media(max-width:550px){
+.scene{grid-template-columns:1fr;gap:12px}.scene svg{max-width:320px;margin:auto}
+h2{font-size:21px}.row{flex-wrap:wrap;gap:9px}.action{display:flex;align-items:center;justify-content:space-between;width:100%}
+.stock{gap:9px;font-size:14px}h1{font-size:15px}.stock,.tag,nav button{letter-spacing:0}
+.tag{font-size:11px}.split{align-items:start}.split .tag{display:block}.value{font-size:17px}.bar{max-width:none}
+}
+</style>
+</head>
+<body>
+<main>
+<section class="game" aria-label="Interactive dock proposal">
+<header><h1><span class="gold">◎</span> CORE</h1><div class="stock" id="bank"></div></header>
+<nav aria-label="Dock sections" id="tabs"></nav>
+<div id="panel"></div>
+<div class="footer" id="log" role="status"></div>
+</section>
+<div class="tools"><span>Concept only · Sample trips · No save access</span><div><button data-do="undo">Undo</button><button data-do="reset">Reset</button></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const initial=()=>({m:292,c:12,tab:"Expedition",owned:{},stage:0,scanner:false,job:false,cleared:false,charger:false,
+  log:"04  /  My hull is sealed in glass. Try bouncing your beam off the outside."});
+let s=initial(),historyStack=[];
+const modules={
+ energy:["Battery I",32,0,"300 → 375 charge. More room for the return."],
+ hold:["Cargo Hold I",28,0,"300 → 480 capacity. Keep cutting for longer."],
+ drive:["Cruise Drive",80,0,"Hold straight through open tunnels for up to 1.8× speed."],
+ nav:["Home Navigator",24,0,"Show a bearing and travel time along a known return route."],
+ scan:["Vein Scanner I",150,4,"60u → 105u detection. Uses 2 charge/s away from power."],
+ drill:["Plasma Drill",360,8,"Includes the Shipyard. Cut through violet glass."],
+ factory:["Factory",120,2,"Send one bot through a surveyed tunnel. Restore remote charging stops."]
+};
+const btn=(id,label,style="primary",disabled=false)=>'<button data-do="'+id+'" class="'+style+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
+const price=(m,c)=>'<span class="price">◈ '+m+(c?'　<span class="blue">✦ '+c+'</span>':'')+'</span>';
+function row(name,desc,right){
+ return '<div class="row"><div><b>'+name+'</b><p>'+desc+'</p></div><div class="action">'+right+'</div></div>';
+}
+function missing(spent=0,crystals=0){
+ return [s.m-spent<360?(360-s.m+spent)+" minerals":"",s.c-crystals<8?(8-s.c+crystals)+" crystals":""].filter(Boolean).join(" and ");
+}
+function offer(id){
+ const [name,m,c,base]=modules[id];
+ let desc=base;
+ if(id==="scan"){
+   const full=s.owned.energy?375:300;
+   desc+=" Full thrust "+Math.floor(full/9)+"s → "+Math.floor(full/11)+"s when on.";
+ }
+ if(s.owned[id])return row(name,desc,id==="scan"?btn("toggle",s.scanner?"Switch off":"Switch on","alt"):'<span class="tag blue">Installed</span>');
+ const need=[m>s.m?(m-s.m)+" minerals":"",c>s.c?(c-s.c)+" crystals":""].filter(Boolean).join(" + ");
+ const gap=missing(m,c);
+ const risk=id!=="drill"&&!s.owned.drill&&!need ? '<br><span class="warn">After purchase · '+(gap?"Need "+gap+" for drill":"Drill still funded")+'</span>' : "";
+ const label=id==="drill"?"Build & fit":id==="factory"?"Build":"Install";
+ return row(name,desc+risk,price(m,c)+btn("buy."+id,need?"Need "+need:label,"primary",!!need));
+}
+function chart(){
+ const close=s.stage>=1, rescued=s.stage>=2, online=s.charger;
+ return `<svg viewBox="0 0 330 174" role="img" aria-label="Illustrative cut between the central dock and the signal">
+ <defs>
+ <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M0 25V0H25" fill="none" stroke="#a37742" stroke-opacity=".15"/></pattern>
+ <linearGradient id="rock"><stop stop-color="#462610"/><stop offset="1" stop-color="#07343e"/></linearGradient>
+ <linearGradient id="lip"><stop stop-color="#ffad36"/><stop offset=".62" stop-color="#e7bc61"/><stop offset="1" stop-color="#48e8de"/></linearGradient>
+ <filter id="halo" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="3"/></filter>
+ <path id="tunnel" d="M-3 85L14 73 16 58 46 46 67 51 75 66 93 65 118 78 142 50 165 44 181 51 204 43 223 48 235 33 253 23 272 31 283 24 301 38 296 56 308 69 289 89 275 83 258 99 240 88 216 90 211 76 190 71 171 80 157 76 139 97 115 116 94 112 76 127 56 123 32 136 9 122 -3 122Z"/>
+ </defs>
+ <rect width="330" height="174" rx="6" fill="#090807"/>
+ <use href="#tunnel" fill="url(#rock)" stroke="url(#lip)" stroke-width="9" filter="url(#halo)" opacity=".68"/>
+ <use href="#tunnel" fill="url(#rock)" stroke="url(#lip)" stroke-width="1.2"/>
+ <rect width="330" height="174" fill="url(#grid)"/>
+ <g transform="translate(52 90)" stroke="#ffbe6d" fill="#160f09"><circle r="27" stroke-dasharray="3 6" opacity=".55"/><path d="M0-20 18-10 18 10 0 20 -18 10 -18-10Z"/><circle r="11" stroke-width="2"/><circle r="4" fill="#ffd48b"/></g>
+ ${s.cleared?'<path d="M94 91L182 61" stroke="#b1efcc" opacity=".45" stroke-width="16"/>':""}
+ <path d="M81 91${s.cleared?"L94 91 182 61":"L116 96 155 62"} 191 62 215 61 257 59" stroke="#fbebcf" stroke-dasharray="3 5" stroke-width="1.6" fill="none"/>
+ <path d="M91 88L108 96 90 100 95 95Z" stroke="#fff7dd" fill="#7d592f"/>
+ ${rescued?'':`<path d="M226 46L222 62 229 80M231 47L227 61 235 79" stroke="#c49bff" stroke-width="2" fill="none"/>`}
+ <g transform="translate(268 58)" fill="#74e5dc" stroke="#74e5dc">
+ <circle r="22" fill="none" stroke-dasharray="2 4"/><circle r="13" filter="url(#halo)" opacity=".35"/>
+ ${online?'<path d="M-2-13H7L1-2H8L-6 14 -2 2H-8Z"/>':'<rect x="-10" y="-6" width="20" height="12" rx="2" fill="#113534" stroke-width="2"/><path d="M-4 0H4" stroke-width="3"/>'}
+ </g>
+ <g fill="#ffce8a" font-family="monospace" font-size="11" font-weight="bold"><text x="33" y="151">HOME</text>
+ <text text-anchor="end" x="314" y="122" fill="#82e9da">${online?"OUTPOST":rescued?"HULL 07":close?"SURVEY 04":"04 · SIGNAL"}</text>
+ <text x="13" y="20" fill="#b9a48d" font-size="10">ROUTE SCHEMATIC</text></g>
+ </svg>`;
+}
+function scene(tag,title,desc){
+ return '<div class="scene">'+chart()+'<div><span class="tag blue">'+tag+'</span><h2>'+title+'</h2><p>'+desc+'</p></div></div>';
+}
+function flight(){
+ if(!s.owned.drill){
+  const gap=missing(), crystal=s.c<8;
+  const bar='<div class="bar" aria-hidden="true">'+Array.from({length:20},(_,i)=>'<i class="'+(Math.min(s.m/360,s.c/8)>=(i+1)/20?"on":"")+'"></i>').join("")+'</div>';
+  return scene("Rescue　/　01","Reach Survey 04",gap?
+   "You need "+gap+" to complete the project."+(crystal?"":" You have enough crystals."):"The project is funded. Fit the drill to open 04’s chamber.")+
+   row("Shipyard + Plasma Drill","One project · 120 minerals for the yard and 240 + 8 crystals for the drill."+bar,
+    price(360,8)+btn("buy.drill",gap?"Need "+(crystal?8-s.c+" ✦":360-s.m+" ◈"):"Build & fit","primary",!!gap))+
+   (crystal?row("Revisit the galleries","Collect 96 minerals and 4 crystals.",btn("supply","Simulate trip")):gap?row(s.stage===0?"Scout the glass seam":"Mine a nearby branch",s.stage===0?
+    "Follow the call. Reflect your beam into the amber seam beside 04.":"Return with 96 minerals from a short cut.",
+    '<span class="tag gold">+96 minerals</span>'+btn("mine","Simulate trip")):
+    row("Check your ship","Review your battery and hold before the rescue.",btn("tab.Ship","Ship","alt")));
+ }
+ if(s.stage<2)return scene("Rescue　/　01","Bring 04 home","Bore through the glass and approach the hull. Lead 04 back along your cut.")+
+   row("Rescue flight","Sample return · 128 minerals and 2 crystals.",btn("rescue","Simulate rescue"))+
+   row("Fitted for departure",powerText(),btn("tab.Ship","Refit","alt"));
+ if(s.stage===2)return scene("Survey 04　/　02","Follow the second call","04 heard a stranded freighter. Salvage its charger and bring the parts home.")+
+  row("Recover Hull 07","Sample return · 96 minerals, 4 crystals and one charger.",btn("salvage","Simulate trip"))+
+  row("Fitted for departure",powerText(),btn("tab.Ship","Refit","alt"));
+ if(!s.charger)return scene("Hull 07　/　03","Power the next route","Connect the recovered charger with a Factory. The next expedition can stop here.")+station();
+ return scene("Freight Tunnels　/　04","A new way out","Hull 07 is a charging stop. 04 has heard a carrier beyond it. The next cut needs room for two ships.")+
+  row("Outpost online","Recharge on the freight route. Bring cargo back to CORE.",btn("tab.Station","Station","alt"))+
+  row("End of study","Try a different first purchase.",btn("reset","Start again","alt"));
+}
+function powerText(){
+ const power=s.owned.energy?375:300,draw=s.scanner?2:0;
+ return Math.floor(power/(9+draw))+"s thrust or "+Math.floor(power/(16+draw))+"s cutting at full thrust. "+(draw?"Scanner draws 2/s.":"No sensor drain.");
+}
+function ship(){
+ return '<div class="split">'+[["Charge",s.owned.energy?375:300],["Hold",s.owned.hold?480:300],["Cruise",s.owned.drive?"1.8×":"Off"]].map(([a,b])=>'<div><span class="tag">'+a+'</span><div class="value">'+b+'</div></div>').join("")+'</div><p style="padding-bottom:12px">'+powerText()+'</p>'+
+ ["energy","drive","hold","nav","scan","drill"].map(offer).join("");
+}
+function station(){
+ let rows=s.stage<2?row("Survey 04","Bring 04 home to log distant calls and restore wrecks.",btn("tab.Expedition","Expedition","alt")):
+ row("Survey 04 · Listening",s.stage===2?"Hull 07 logged. The crew left in pods.":"Hull 07 surveyed. The receiver is listening for more ships.",'<span class="tag blue">480u range</span>');
+ if(!s.owned.factory)rows+=offer("factory");
+ if(s.cleared)rows+=row("Gallery bend cleared","Your bot widened the tightest turn for the cruise drive.",'<span class="tag blue">Passable</span>');
+ if(s.owned.factory&&!s.cleared&&s.stage<3)rows+=row("Factory · One bot",s.job?"Widening the bend during your next flight.":"Clear a surveyed bend for cruise during your next trip.",btn("job",s.job?"Recall":"Assign","alt"));
+ if(s.stage===3){
+   if(!s.owned.factory&&(s.m<120||s.c<2))rows+=row("Mine the freight cut","Return with 96 minerals and 4 crystals.",btn("supply","Simulate trip"));
+   if(!s.charger)rows+=row("Restore charger",s.owned.factory?"Send a bot to connect Hull 07 to the network.":"Requires a Factory at home.",btn("power","Connect","primary",!s.owned.factory));
+   else rows+=row("Hull 07","The outpost recharges your ship on the way out.",'<span class="tag blue">Online</span>');
+ }
+ return rows;
+}
+function draw(){
+ $("bank").innerHTML=price(s.m,s.c)+'<span class="rare">✷ 0</span>';
+ $("tabs").innerHTML=["Expedition","Ship","Station"].map(t=>'<button data-do="tab.'+t+'" aria-pressed="'+(s.tab===t)+'">'+t+'</button>').join("");
+ $("panel").innerHTML=s.tab==="Ship"?ship():s.tab==="Station"?station():flight();
+ $("log").textContent=s.log;
+ document.querySelector('[data-do="undo"]').disabled=!historyStack.length;
+}
+function act(cmd){
+ const [action,id]=cmd.split(".");
+ if(action==="tab"){s.tab=id;return}
+ if(action==="undo"){if(historyStack.length)s=historyStack.pop();return}
+ if(action==="reset"){historyStack=[];s=initial();return}
+ historyStack.push({...s,owned:{...s.owned}});
+ if(action==="buy"){
+  const [name,m,c]=modules[id];
+  s.m-=m;s.c-=c;s.owned[id]=true;
+  if(id==="scan")s.scanner=true;
+  s.log=name+(id==="factory"?" online.":" fitted.")+" "+s.m+" minerals and "+s.c+" crystals left.";
+  if(id==="drill")s.tab="Expedition";
+ }
+ if(s.job&&["mine","rescue","salvage","supply"].includes(action))s.cleared=true;
+ if(action==="mine"){s.stage=1;s.m+=96;s.log=s.job?"96 minerals unloaded. Bot cleared the bend.":"96 minerals unloaded. Review your project at the dock.";s.job=false}
+ if(action==="toggle"){s.scanner=!s.scanner;s.log=s.scanner?"Scanner on · 2 charge/s outside power.":"Scanner stored · Free to refit at BASE."}
+ if(action==="job"){s.job=!s.job;s.log=s.job?"Bot dispatched to the bend.":"Bot recalled."}
+ if(action==="rescue"){s.stage=2;s.m+=128;s.c+=2;s.log="04  /  I’m home. I can hear another ship past the galleries."+(s.job?" Bot cleared the bend.":"");s.job=false}
+ if(action==="salvage"){s.stage=3;s.m+=96;s.c+=4;s.log="Charger recovered. "+(s.job?"Bot cleared the bend.":"The freight route needs power.");s.job=false}
+ if(action==="supply"){s.m+=96;s.c+=4;s.log="Extra haul unloaded."+(s.job?" Bot cleared the bend.":"");s.job=false}
+ if(action==="power"){s.charger=true;s.job=false;s.tab="Expedition";s.log="04  /  The line is live. I’m getting a reply from the far side."}
+}
+document.addEventListener("click",event=>{
+ const target=event.target.closest("button[data-do]");
+ if(!target||target.disabled)return;
+ const cmd=target.dataset.do;
+ act(cmd);draw();
+ const next=[...document.querySelectorAll("button:enabled")].find(b=>b.dataset.do===cmd);
+ (next||document.querySelector("nav [aria-pressed=true]")).focus({preventScroll:true});
+});
+draw();
+</script>
+</body>
+</html>

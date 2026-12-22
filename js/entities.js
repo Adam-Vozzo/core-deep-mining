@@ -15,23 +15,22 @@
     this.vy = 0;
     this.angle = -Math.PI / 2;
     this.beam = { active: false, x1: 0, y1: 0, x2: 0, y2: 0 };
-    this.beams = []; // all active beam segments this frame (twin emitters -> 2)
+    this.beams = []; // one direct segment and at most one reflection per emitter
     this._burstT = 0; // burst-fire phase clock
     this._aim0 = NaN; // eased auto-aim angles (primary, twin-secondary)
     this._aim1 = NaN;
     this._augDrain = 0; // current augment power draw (energy/s), for reference
     this._flashLit = 0; // floodlight lit fraction (0..1), set each update
     this.thrusting = 0;
+    this.cruise = 0; // Cruise Drive ramp on straight, open runs
     this.energy = 1e9; // clamped to max on first update -> starts full
     this.maxEnergy = 1;
     this.inBase = true;
     this.nearBase = true;
     this.rechargeSource = null;
-    this.cargo = { m: 0, c: 0, k: 0 }; // credited (arrived) ore
-    this.incoming = { m: 0, c: 0, k: 0 }; // ore in motes en route to the ship
-    this._pend = { m: 0, c: 0, k: 0 }; // mined this tick, awaiting a mote
-    this._pendT = 0;
-    this._lastMine = { x: 0, y: 0 };
+    this.cargo = { m: 0, c: 0, k: 0 };
+    this._moteDelay = 0;
+    this._chipDelay = { rock: 0, ore: 0, glass: 0 };
     this.cargoLoad = 0;
     this.maxCargo = 1;
     this._trail = [];
@@ -41,9 +40,20 @@
     this.drainRate = 0; // net energy/s being spent (0 while recharging)
   }
 
-  // Free capacity, counting ore already credited + in flight + pending.
   Player.prototype.cargoRoom = function () {
-    return this.maxCargo - (this.cargo.m + this.cargo.c + this.cargo.k + this.incoming.m + this.incoming.c + this.incoming.k + this._pend.m + this._pend.c + this._pend.k);
+    return this.maxCargo - (this.cargo.m + this.cargo.c + this.cargo.k);
+  };
+
+  // Ore belongs to the ship as soon as it is accepted. Motes are cosmetic.
+  Player.prototype.collect = function (game, x, y, m, c, k) {
+    this.cargo.m += m;
+    this.cargo.c += c;
+    this.cargo.k += k;
+    G.Audio?.contact("ore");
+    if (this._moteDelay <= 0) {
+      game.spawnCargoMote(x, y, m, c, k);
+      this._moteDelay = 0.08;
+    }
   };
 
   // Nearest direction (of 24) with rock in laser range. Optionally skip any
@@ -73,8 +83,39 @@
     return found;
   };
 
-  // Cast one mining beam from (sx,sy) along ang; carve at the first rock hit and
-  // bank the yield. Returns { x1,y1,x2,y2, hit }. Used once or twice (twin).
+  // Start with the mirror direction. If it crosses the hull or points into
+  // empty space, try nearby facets in order. Pick by geometry alone so the
+  // beam never seeks an unseen vein or jitters between random aim points.
+  const facets = [0, 1, -1, 2, -2, 3, -3, 4, -4].map(i => i * Math.PI / 10);
+  function reflection(world, glass, ship, radius, cx, cy, range) {
+    const { x, y, nx, ny } = glass;
+    const dot = cx * nx + cy * ny;
+    const mirror = Math.atan2(cy - 2 * dot * ny, cx - 2 * dot * nx);
+    const sx = ship.x - x, sy = ship.y - y;
+    let miss = null;
+    for (const facet of facets) {
+      const angle = mirror + facet;
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      if (dx * nx + dy * ny <= 0) continue;
+      if (dx * sx + dy * sy > 0 && Math.abs(dx * sy - dy * sx) < radius * 0.9) continue;
+      // Start just outside the struck face. Clip against the next glass
+      // before sampling rock, including a thin corner between ray steps.
+      const endX = x + dx * range, endY = y + dy * range;
+      const stop = world.firstObsidian(x + dx * 0.01, y + dy * 0.01, endX, endY);
+      const limit = stop ? Math.hypot(stop.x - x, stop.y - y) : range;
+      for (let d = CFG.laser.step; d < limit; d += CFG.laser.step) {
+        const x2 = x + dx * d, y2 = y + dy * d;
+        if (world.densityAt(x2, y2) > T) {
+          return { x1: x, y1: y, x2, y2, reflected: true, hit: true };
+        }
+      }
+      if (stop) return { x1: x, y1: y, x2: stop.x, y2: stop.y, reflected: true, glass: true, hit: true };
+      if (!miss) miss = { x1: x, y1: y, x2: endX, y2: endY, reflected: true, hit: false };
+    }
+    return miss;
+  }
+
+  // Each emitter can pay for exactly one cut, direct or reflected.
   Player.prototype._castBeam = function (sx, sy, ang, range, power, dt, stats, world, game, pm) {
     const step = CFG.laser.step;
     const cx = Math.cos(ang),
@@ -82,7 +123,14 @@
     let hit = false,
       hx = sx + cx * range,
       hy = sy + cy * range;
-    for (let dd = 0; dd <= range; dd += step) {
+    // After pivoting in a narrow cut, a sliver can catch the centre of the
+    // ship behind the emitter. Clear the contact before extending the beam.
+    if (world.generator === 35 && world.densityAt(this.x, this.y) > T) {
+      hit = true;
+      hx = this.x;
+      hy = this.y;
+    }
+    for (let dd = 0; !hit && dd <= range; dd += step) {
       const px = sx + cx * dd,
         py = sy + cy * dd;
       if (world.densityAt(px, py) > T) {
@@ -91,6 +139,28 @@
         hy = py;
         break;
       }
+    }
+    // Check from the hull centre so the nose cannot start its ray beyond a
+    // seal. The drill cuts side contacts too, leaving a hull-width passage.
+    const glass = world.firstObsidian(this.x, this.y, hx, hy, stats.plasmaDrill ? stats.playerRadius : 0);
+    if (glass) {
+      hx = glass.x;
+      hy = glass.y;
+      hit = true;
+    }
+    const beam = { x1: sx, y1: sy, x2: hx, y2: hy, hit };
+    if (glass && !stats.plasmaDrill) {
+      game.noteObsidianHit();
+      G.Audio?.contact("glass");
+      G.Effects.impact(game, hx, hy, ang, "glass");
+      beam.glass = true;
+      const bounce = reflection(world, glass, this, stats.playerRadius, cx, cy, range * 0.75);
+      beam.bounce = bounce;
+      if (!bounce || !bounce.hit || bounce.glass) return beam;
+      hx = bounce.x2;
+      hy = bounce.y2;
+      ang = Math.atan2(hy - glass.y, hx - glass.x);
+      power *= 0.7;
     }
     if (hit) {
       const got = world.carve(hx, hy, stats.carveR, power * dt, stats.plasmaDrill);
@@ -115,22 +185,34 @@
         gk = got.catalyst * stats.yield * pm * refMult;
       const tot = gm + gc + gk;
       if (tot > 0) {
-        this._lastMine.x = hx;
-        this._lastMine.y = hy;
         const room = Math.max(0, this.cargoRoom());
         const f = G.DEV.noCargoLimit ? 1 : tot > room ? room / tot : 1;
-        this._pend.m += gm * f;
-        this._pend.c += gc * f;
-        this._pend.k += gk * f;
+        if (f > 0) this.collect(game, hx, hy, gm * f, gc * f, gk * f);
         const of = 1 - f;
-        if (of > 0.0001) game.addPickup(hx, hy, gm * of, gc * of, gk * of);
-        game.spawnSpark(hx, hy);
+        if (of > 0) game.addPickup(hx, hy, gm * of, gc * of, gk * of);
+        G.Effects.impact(game, hx, hy, ang, f > 0 ? "ore" : "rock");
       } else {
-        game.spawnDust(hx, hy);
+        G.Audio?.contact("rock");
+        G.Effects.impact(game, hx, hy, ang, "rock");
       }
     }
-    return { x1: sx, y1: sy, x2: hx, y2: hy, hit: hit };
+    return beam;
   };
+
+  // The fitted drive helps on existing lanes. Sweep the direction of
+  // travel through the next step plus a full cutter length. The pilot still
+  // steers, and a wall or glass brings the ship back to mining speed early.
+  const cruiseGain = 0.8;
+  function openLane(ship, game, input, stats, dt, speed, nx, ny) {
+    if (ship.nearBase || ship.brownout || ship.beam.active || ship.thrusting < .8 || input.aiming) return false;
+    if (input.joyActive ? Math.abs(U.wrapAngle(input.joyDir - ship.angle)) > .05 : input.keyTurn) return false;
+    if (speed < 1 || ship.vx * nx + ship.vy * ny < speed * .999) return false;
+    const ahead = stats.playerRadius + stats.laserRange + stats.maxSpeed * dt;
+    return G.Route.direct(game, {
+      x: ship.x + ship.vx * ahead / speed,
+      y: ship.y + ship.vy * ahead / speed,
+    }, 0);
+  }
 
   Player.prototype.update = function (dt, input, stats, world, game) {
     const P = CFG.player;
@@ -139,6 +221,8 @@
     const base = game.base;
     this.maxEnergy = stats.energyMax;
     this.maxCargo = stats.cargoCapacity;
+    this._moteDelay -= dt;
+    for (const material in this._chipDelay) this._chipDelay[material] -= dt;
     if (this.energy > this.maxEnergy) this.energy = this.maxEnergy;
     // floodlight lit fraction (0..1), ramping in with distance from the core —
     // matches the render, and scales the floodlight's power draw. 0 if not owned.
@@ -218,26 +302,45 @@
     const nx = Math.cos(this.angle),
       ny = Math.sin(this.angle);
     const dens = world.densityAt(this.x, this.y);
-    // center in solid terrain => slow, unless Hull Plating / Phase Drive.
-    // Obsidian resists everything — even the Phase Drive can't push through it.
-    const inObsidian = dens > T && world.obsidianAt(this.x, this.y);
-    const rockMult = dens > T ? (inObsidian ? 0.06 : owns("phaseDrive") ? 1 : owns("hullPlating") ? 0.35 : 0.1) : 1;
+    const rockMult = dens > T ? (owns("phaseDrive") ? 1 : owns("hullPlating") ? 0.35 : 0.1) : 1;
+    // Integrate ordinary momentum first. No stored boost is carried into
+    // turns, braking, precision cuts or an empty battery.
+    if (this.cruise) {
+      this.vx /= 1 + cruiseGain * this.cruise;
+      this.vy /= 1 + cruiseGain * this.cruise;
+    }
     this.vx += nx * stats.accel * moveMult * rockMult * thrust * dt;
     this.vy += ny * stats.accel * moveMult * rockMult * thrust * dt;
 
-    let keep = Math.pow(DEV.glide, dt * 60);
+    let keep = Math.pow(input.aiming ? Math.min(DEV.glide, 0.72) : DEV.glide, dt * 60);
     if (dens > T) keep *= Math.pow(0.5, dt * 60);
     this.vx *= keep;
     this.vy *= keep;
 
     const sp = Math.hypot(this.vx, this.vy);
     const lim = stats.maxSpeed * moveMult * rockMult;
+    this.cruise = stats.cruiseDrive && sp < lim && openLane(this, game, input, stats, dt, sp, nx, ny)
+      ? Math.min(1, this.cruise + dt / 1.2, (lim / sp - 1) / cruiseGain) : 0;
+    if (this.cruise) {
+      this.vx *= 1 + cruiseGain * this.cruise;
+      this.vy *= 1 + cruiseGain * this.cruise;
+    }
     if (sp > lim) {
       this.vx = (this.vx / sp) * lim;
       this.vy = (this.vy / sp) * lim;
     }
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
+    // Glass stops even Phase Drive. Sweep the whole step, then slide along
+    // the wall if possible. A drill must actually open a path before entry.
+    const tx = this.x + this.vx * dt, ty = this.y + this.vy * dt;
+    if (!world.firstObsidian(this.x, this.y, tx, ty, stats.playerRadius)) {
+      this.x = tx;
+      this.y = ty;
+    } else {
+      if (world.firstObsidian(this.x, this.y, tx, this.y, stats.playerRadius)) this.vx = 0;
+      else this.x = tx;
+      if (world.firstObsidian(this.x, this.y, this.x, ty, stats.playerRadius)) this.vy = 0;
+      else this.y = ty;
+    }
 
     const r = Math.hypot(this.x, this.y);
     const maxR = world.radius - stats.playerRadius;
@@ -306,6 +409,7 @@
           const res = this._castBeam(sx, sy, ang, range, per, dt, stats, world, game, pm);
           if (res.hit) {
             this.beams.push(res);
+            if (res.bounce) this.beams.push(res.bounce);
             firing = true;
           }
         }
@@ -334,47 +438,18 @@
       this.overheated = false;
     }
 
-    // flush mined ore toward the ship as a bundled mote (credited on arrival)
-    this._pendT += dt;
-    if (this._pendT >= 0.08 && this._pend.m + this._pend.c + this._pend.k > 0) {
-      this._pendT = 0;
-      this.incoming.m += this._pend.m;
-      this.incoming.c += this._pend.c;
-      this.incoming.k += this._pend.k;
-      game.spawnCargoMote(this._lastMine.x, this._lastMine.y, this._pend.m, this._pend.c, this._pend.k);
-      this._pend = { m: 0, c: 0, k: 0 };
-    }
-
-    // --- deposit cargo gradually at BASE only (motes flow ship -> base).
-    // Factories/beacons recharge you but don't take ore — hauls end at home.
-    const load = this.cargo.m + this.cargo.c + this.cargo.k;
-    if (this.nearBase && load > 0) {
-      const take = Math.min(load, (this.maxCargo + 24) * (owns("tractor") ? 2 : 1) * dt); // ~1s (0.5s with Tractor)
-      const f = take / load;
-      const dm = this.cargo.m * f,
-        dc = this.cargo.c * f,
-        dk = this.cargo.k * f;
-      this.cargo.m -= dm;
-      this.cargo.c -= dc;
-      this.cargo.k -= dk;
-      game.addResources(dm, dc, dk, false);
-      game.spawnDepositMote(this.x, this.y, base.x, base.y);
-    } else if (DEV.magnet && load > 0) {
-      game.addResources(this.cargo.m, this.cargo.c, this.cargo.k, false);
-      this.cargo.m = this.cargo.c = this.cargo.k = 0;
-    }
-    this.cargoLoad = this.cargo.m + this.cargo.c + this.cargo.k;
-
     // augment power draw (energy/s): the more augments are active & in use, the
     // more they cost — but only away from a recharge source. Passive sensors
     // cost while owned; laser mods cost extra only while the laser is firing.
     const ad = CFG.augmentDrain;
     let augDrain = 0;
-    augDrain += (stats.scannerLevel || 0) * ad.scanner;
-    if (stats.flashlight) augDrain += ad.flashlight * this._flashLit;
-    if (owns("compass")) augDrain += ad.compass;
-    if (owns("resonance")) augDrain += ad.resonance;
-    if (owns("siphon")) augDrain += ad.siphon;
+    if (!brownout) {
+      augDrain += (stats.scannerLevel || 0) * ad.scanner;
+      if (stats.flashlight) augDrain += ad.flashlight * this._flashLit;
+      if (owns("compass")) augDrain += ad.compass;
+      if (owns("resonance")) augDrain += ad.resonance;
+      if (owns("siphon")) augDrain += ad.siphon;
+    }
     if (firing) {
       if (fTwin) augDrain += ad.twin;
       if (fBurst) augDrain += ad.burst;
@@ -400,9 +475,16 @@
     if (this.energy < 0) this.energy = 0;
     if (this.energy > this.maxEnergy) this.energy = this.maxEnergy;
 
-    // motion trail (drawn only when the toggle is on)
-    this._trail.push({ x: this.x, y: this.y });
-    if (this._trail.length > 22) this._trail.shift();
+    // Sample the exhaust over time so high refresh rates don't shorten its wake.
+    const trail = this._trail;
+    if (!DEV.shipTrail || DEV.reducedMotion) trail.length = 0;
+    else {
+      for (const point of trail) point.age += dt;
+      while (trail.length && trail[0].age >= CFG.flight.trailSeconds) trail.shift();
+      if (sp > 2 && (!trail.length || trail[trail.length - 1].age >= 0.025)) {
+        trail.push({ x: this.x - nx * stats.playerRadius, y: this.y - ny * stats.playerRadius, age: 0 });
+      }
+    }
   };
 
   // ---------------- Bot (digs outward toward veins with a close-range laser) --
@@ -446,6 +528,7 @@
       const gi = U.clamp(Math.round((px + world.radius) / world.cell), 0, world.NX);
       const gj = U.clamp(Math.round((py + world.radius) / world.cell), 0, world.NY);
       const id = gj * world.P + gi;
+      if (world.starter && world.starter.cells.has(id)) continue;
       let v = world.richness[id];
       if (world.crystal[id]) v += 0.6;
       if (world.special[id]) v += 1.2;
@@ -533,7 +616,7 @@
       } else {
         const nx = this.x + hx * speed * dt,
           ny = this.y + hy * speed * dt;
-        if (world.densityAt(nx, ny) <= T) {
+        if (world.densityAt(nx, ny) <= T && !world.obsidianBetween(this.x, this.y, nx, ny)) {
           this.x = nx;
           this.y = ny;
           this.vx = hx * speed;
@@ -553,8 +636,13 @@
       // MINE: hold position, fire a zap, rotate a touch, fire again…
       this.vx *= Math.pow(0.0001, dt);
       this.vy *= Math.pow(0.0001, dt);
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
+      const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
+      if (world.obsidianBetween(this.x, this.y, nx, ny)) {
+        this.vx = this.vy = 0;
+      } else {
+        this.x = nx;
+        this.y = ny;
+      }
       this.pulseT -= dt;
       if (this.pulseT <= 0) {
         this.pulseT = bot.shotGap;
@@ -568,11 +656,11 @@
             break;
           }
         }
-        if (cd >= 0) {
+        if (cd >= 0 && !world.obsidianBetween(this.x, this.y, this.x + hx * cd, this.y + hy * cd)) {
           const ax = this.x + hx * cd,
             ay = this.y + hy * cd;
           const pm = game.pulseMult ? game.pulseMult() : 1;
-          const got = world.carve(ax, ay, bstats.botCarveR, bstats.botPower);
+          const got = world.carve(ax, ay, bstats.botCarveR, bstats.botPower, false, true);
           this.carry.m += got.minerals * yieldMult * pm;
           this.carry.c += got.crystals * yieldMult * pm;
           this.carry.k += got.catalyst * yieldMult * pm;

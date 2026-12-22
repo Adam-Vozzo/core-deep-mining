@@ -16,11 +16,13 @@
     this.structures = []; // try-it built structures (beacon/refinery/depot/scanner)
     this.wrecks = [];
     this.particles = [];
+    this.haul = null;
     this.pickups = [];
     this.cable = new G.Rope(16);
     this.botIncomeEMA = 0;
     this._botAccum = 0;
     this._secTimer = 0;
+    this._hudTimer = 0;
     this._saveTimer = 0;
     this._hintTimer = 0;
     this.time = 0;
@@ -38,16 +40,23 @@
     G.UI.init(this);
 
     const data = G.Save.load();
-    if (data && data.econ) this.loadFrom(data);
+    if (data) this.loadFrom(data);
     else this.startNew();
+    G.UI.showSaveStatus(G.Save.status);
 
     this.resize();
+    if (this.mission) G.Chart?.init(this);
     window.addEventListener("resize", () => this.resize());
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) G.Save.save(this);
+      if (document.hidden) {
+        this.input.reset();
+        G.Audio?.suspend();
+        G.Save.save(this);
+      }
+      this._last = U.now();
     });
 
-    this.cam.snap(this.player.x, this.player.y, this.stats.influence, this.iw);
+    this.cam.snap(this.player.x, this.player.y, this.stats.influence, this.iw, this.ih);
     G.UI.updateHUD(this);
     this._last = U.now();
     const self = this;
@@ -57,42 +66,61 @@
     });
   };
 
-  Game.prototype.startNew = function () {
-    this.world = new G.World((Math.random() * 1e9) >>> 0);
+  Game.prototype.startNew = function (seed = (Math.random() * 1e9) >>> 0) {
+    this.haul = null;
+    G.Route?.reset(this);
+    this.world = new G.World(G.practice ? 404 : seed, G.outward && !G.practice ? 35 : 31);
     const bp = this.world.basePos();
     this.base = new G.Base(bp.x, bp.y);
     this.player = new G.Player(bp.x, bp.y);
+    this._collector = this.base;
+    this._intake = null;
+    this.player.angle = Math.PI / 2;
     this.factories = [];
     this.structures = [];
     this.shipyard = null;
-    this.genWrecks();
+    if (G.practice) {
+      this.wrecks = [];
+      this.world.practiceChamber();
+    } else {
+      this.genWrecks();
+      this.world.placeStarterSeam();
+      const mark = this.starterTarget();
+      if (mark) this.player.angle = Math.atan2(mark.y - bp.y, mark.x - bp.x);
+    }
     this.recomputeStats();
-    // Start with a banked overcharge that drains naturally during play.
     this.player.energy = this.stats.energyMax;
-    G.UI.toast("Steer with the left side. Mine glowing veins — richer ore lies DEEPER. Return to BASE to deposit & recharge.", 6500);
+    G.Expedition.reset(this);
   };
 
   // Deterministic wreck placement from the world seed (buried in rock, away
   // from the starting base). Deep wrecks get sealed inside an obsidian shell —
   // their beacons still pulse, but only the Plasma Drill gets you in.
-  Game.prototype.genWrecks = function (salvagedFlags) {
+  Game.prototype.genWrecks = function (salvagedFlags, salvagedIds) {
     this.wrecks = [];
     const w = this.world,
       rng = U.mulberry32((w.seed ^ 0x9e3779b9) >>> 0);
-    const R = w.radius;
+    // Preserve the established random sequence and IDs in the original disc.
+    // The new annulus gets the same density of wrecks, safely clear of old cuts.
+    const R = CFG.world.radius;
+    const count = Math.round(CFG.wreck.count * (w.radius / R) ** 2);
     const bp = w.basePos();
     const ob = w.cfg.obsidian;
     let i = 0;
     let guard = 0;
-    while (i < CFG.wreck.count && guard++ < 4000) {
+    while (i < count && guard++ < 4000) {
       const a = rng() * U.TAU;
-      const r = (0.12 + 0.8 * Math.sqrt(rng())) * R; // spread across the disc, not too central
+      const r = i < CFG.wreck.count ? (0.12 + 0.8 * Math.sqrt(rng())) * R :
+        Math.sqrt(U.lerp((R + 96) ** 2, (w.radius - 128) ** 2, rng()));
+      if (w.generator === 35 && r < 710) continue;
       const x = Math.cos(a) * r,
         y = Math.sin(a) * r;
       if (w.densityAt(x, y) < w.cfg.threshold) continue; // want it buried in rock
       if (U.dist(x, y, bp.x, bp.y) < 300) continue; // not on the base's doorstep
+      if (w.generator === 35 && this.wrecks.some(other => U.dist(x, y, other.x, other.y) < 140)) continue;
       const wr = new G.Wreck(x, y, i % G.Economy.SPECIAL_AUGMENTS.length);
-      if (salvagedFlags && salvagedFlags[i]) wr.salvaged = true;
+      wr.id = w.seed + "/" + Math.round(x) + "/" + Math.round(y);
+      wr.salvaged = salvagedIds ? salvagedIds.includes(wr.id) : !!(salvagedFlags && salvagedFlags[i]);
       if (w.depthAt(x, y) >= ob.sealMinDepth) {
         w.sealAnnulus(x, y, ob.sealR, ob.sealR + ob.sealW);
         wr.sealed = true;
@@ -103,7 +131,15 @@
   };
 
   Game.prototype.loadFrom = function (data) {
-    if (data.dev) for (const k in G.DEV) if (data.dev[k] != null) G.DEV[k] = data.dev[k];
+    this.haul = null;
+    G.Route?.reset(this);
+    if (data.dev) {
+      // The biome is part of b31 world generation, even on an old test save.
+      for (const k in G.DEV) {
+        if (typeof data.dev[k] !== typeof G.DEV[k]) continue;
+        if (G.devMode || k === "biome" || Eco.PLAYER_SETTINGS.includes(k)) G.DEV[k] = data.dev[k];
+      }
+    }
     this.state = data.econ;
     const def = Eco.defaultState();
     if (this.state.catalyst == null) this.state.catalyst = 0;
@@ -111,18 +147,30 @@
     if (this.state.ascends == null) this.state.ascends = 0;
     if (this.state.augments == null) this.state.augments = {};
     if (this.state.unlocked == null) this.state.unlocked = {};
+    // In b39 a completed rescue included cruise. Older missions still had
+    // the relay flag. An explicit zero always means the drive is unowned.
+    if (this.state.levels.cruiseDrive == null && data.mission?.rescued && !("powered" in data.mission)) {
+      this.state.levels.cruiseDrive = 1;
+    }
     for (const k in def.levels) if (this.state.levels[k] == null) this.state.levels[k] = 0;
-    this.world = new G.World(data.seed >>> 0);
+    this.world = new G.World(data.seed >>> 0, data.generator === 35 ? 35 : 31);
     // Wrecks (and their obsidian seals) are re-derived from the seed on the
     // fresh terrain BEFORE the saved density overwrites it, so seal shells
     // the player has already drilled stay drilled.
-    this.genWrecks(data.wrecksSalvaged);
-    if (data.density) G.Save.applyDensity(this.world, data.density);
+    this.genWrecks(data.wrecksSalvaged, data.salvagedIds);
+    if (data.generator === 32 || data.generator === 35) this.world.placeStarterSeam();
+    if (data.density) G.Save.applyDensity(this.world, data.density, data.v);
     if (typeof data.removed === "number") this.world.removedTotal = data.removed;
     const bp = this.world.basePos();
     this.base = new G.Base(bp.x, bp.y);
     this.player = new G.Player(data.player ? data.player.x : bp.x, data.player ? data.player.y : bp.y);
     if (data.player) this.player.angle = data.player.angle;
+    if (this.world.obsidianAt(this.player.x, this.player.y)) {
+      // Older builds allowed the hull to get embedded in a sealed wall.
+      this.player.x = bp.x;
+      this.player.y = bp.y;
+      G.UI.toast("Hull freed from obsidian · Returned to BASE with cargo intact.", 4200);
+    }
     this.factories = [];
     this.structures = [];
     this.recomputeStats();
@@ -132,7 +180,11 @@
         fac.levels = Object.assign(Eco.factoryDefaultLevels(), f.levels || {});
         fac.recompute(this.stats.influence);
         const n = Math.min(f.bots || 0, Math.floor(fac.botStats.botBay));
-        for (let i = 0; i < n; i++) fac.bots.push(new G.Bot(fac.x, fac.y, fac, (fac.seed + i * 7919) >>> 0));
+        for (let i = 0; i < n; i++) {
+          const bot = new G.Bot(fac.x, fac.y, fac, (fac.seed + i * 7919) >>> 0);
+          if (f.carry && f.carry[i]) bot.carry = f.carry[i];
+          fac.bots.push(bot);
+        }
         this.factories.push(fac);
       }
     }
@@ -142,12 +194,22 @@
     this.shipyard = data.shipyard ? new G.Shipyard(data.shipyard.x, data.shipyard.y) : null;
     this.player.energy = data.energy != null ? data.energy : this.stats.energyMax;
     if (data.cargo) this.player.cargo = data.cargo;
+    this.pickups = data.pickups || [];
+    this.player.nearBase = U.dist(this.player.x, this.player.y, bp.x, bp.y) <= this.stats.baseRange;
+    const { m, c, k } = this.player.cargo;
+    this.player.cargoLoad = m + c + k;
+    this._collector = this.player.nearBase && !this.player.cargoLoad ? this.base : null;
+    this._intake = null;
     this.botIncomeEMA = data.botIncome || 0;
+    G.Expedition.reset(this, data);
     // (Offline/idle income was cut — wrong genre. The world waits for you.)
   };
 
   Game.prototype.recomputeStats = function () {
     this.stats = Eco.derive(this.state);
+    if (this.cam) {
+      this.cam.dock = { x: this.base.x, y: this.base.y, range: this.stats.baseRange };
+    }
     for (const f of this.factories) f.recompute(this.stats.influence);
   };
 
@@ -158,7 +220,30 @@
     if (fromBot) this._botAccum += m;
   };
 
+  // Prefer the pilot's chosen spot. Find a nearby free pad before charging
+  // anything, including when the ship is directly on top of BASE.
+  Game.prototype.buildPad = function (kind) {
+    const p = this.player, b = this.base, scale = this.stats.sqrtI;
+    const occupied = this.buildings().concat(this.structures);
+    const free = (x, y) => occupied.every((item) => U.dist(x, y, item.x, item.y) >= 58 * scale);
+    if (U.dist(p.x, p.y, b.x, b.y) <= this.stats.baseRange && free(p.x, p.y)) return p;
+    for (const radius of [64, 132]) {
+      const count = radius === 64 ? 6 : 12;
+      for (let n = 0; n < count; n++) {
+        const a = n * TAU / count + (kind === "shipyard" ? Math.PI : 0);
+        const x = b.x + Math.cos(a) * radius * scale, y = b.y + Math.sin(a) * radius * scale;
+        if (free(x, y)) return { x, y };
+      }
+    }
+    return null;
+  };
+
   Game.prototype.buyUpgrade = function (id, building) {
+    const pad = Eco.STRUCTURE_IDS.includes(id) ? this.buildPad(id) : undefined;
+    if (pad === null) {
+      G.UI.toast("No free pad. Move to an open spot in BASE range.", 3000);
+      return false;
+    }
     if (Eco.FACTORY_UPGRADES.indexOf(id) >= 0) {
       if (!building || !building.levels) return false;
       const cost = Eco.cost(id, building.levels[id]);
@@ -171,24 +256,24 @@
       if (!Eco.canPay(this.state, cost)) return false;
       Eco.pay(this.state, cost);
       this.state.levels.factory++;
-      this.spawnFactory(this.player.x, this.player.y);
+      this.spawnFactory(pad.x, pad.y);
     } else if (id === "shipyard") {
       if (this.shipyard) return false; // build once
       const cost = Eco.cost("shipyard", 0);
       if (!Eco.canPay(this.state, cost)) return false;
       Eco.pay(this.state, cost);
       this.state.levels.shipyard = 1;
-      this.world.clearCircle(this.player.x, this.player.y, 22 * this.stats.sqrtI);
-      this.shipyard = new G.Shipyard(this.player.x, this.player.y);
-      G.UI.toast("Shipyard built. Tap it to research ship augments.", 3200);
+      this.world.clearCircle(pad.x, pad.y, 22 * this.stats.sqrtI);
+      this.shipyard = new G.Shipyard(pad.x, pad.y);
+      G.UI.toast("Shipyard built · Equipment available at BASE", 3200);
     } else if (id === "beaconTower" || id === "refinery" || id === "depot" || id === "scannerArray") {
       const lvl = this.state.levels[id] || 0;
       const cost = Eco.cost(id, lvl);
       if (!Eco.canPay(this.state, cost)) return false;
       Eco.pay(this.state, cost);
       this.state.levels[id] = lvl + 1;
-      this.world.clearCircle(this.player.x, this.player.y, 20 * this.stats.sqrtI);
-      this.structures.push(new G.Structure(this.player.x, this.player.y, id));
+      this.world.clearCircle(pad.x, pad.y, 20 * this.stats.sqrtI);
+      this.structures.push(new G.Structure(pad.x, pad.y, id));
       const names = { beaconTower: "Beacon Tower", refinery: "Refinery", depot: "Ore Depot", scannerArray: "Scanner Array" };
       G.UI.toast(names[id] + " deployed.", 2600);
     } else {
@@ -199,6 +284,9 @@
       this.state.levels[id]++;
     }
     this.recomputeStats();
+    if (this.haul) this.haul.spent = true;
+    if (this.mission) G.Expedition.onPurchase(this, id);
+    G.Audio?.upgrade();
     if (id === "influence") {
       const cls = ["I", "II", "III", "IV", "V"][Math.min(this.state.levels.influence, 4)];
       G.UI.toast("Refit complete — Ship Class " + cls + " (scale ◎" + U.formatNum(this.stats.influence) + ")", 2800);
@@ -217,7 +305,10 @@
     if (!Eco.canPay(this.state, cost)) return false;
     Eco.pay(this.state, cost);
     this.state.augments[id] = max > 1 ? level + 1 : true;
+    if (this.haul) this.haul.spent = true;
+    if (this.mission) G.Expedition.onPurchase(this, id);
     this.recomputeStats();
+    G.Audio?.upgrade();
     G.UI.updateHUD(this);
     const ROM = ["I", "II", "III", "IV", "V"];
     G.UI.toast("Augment installed: " + def.name + (max > 1 ? " · Lv " + ROM[Math.min(level, 4)] : ""), 2600);
@@ -227,7 +318,8 @@
   // Salvage a wreck that's been dug free -> unlock its special augment.
   // Salvage value scales with depth: the deep, sealed wrecks pay the most.
   Game.prototype.salvageWreck = function (wr) {
-    if (wr.salvaged) return;
+    if (!this.canSalvage(wr, this.player.x, this.player.y)) return;
+    if (this.mission) G.Expedition.recoverSignal(this, wr);
     wr.salvaged = true;
     const r = CFG.wreck.reward;
     const mult = 0.6 + 1.6 * this.world.depthAt(wr.x, wr.y);
@@ -245,27 +337,35 @@
   // Out of charge in the deep: a tow drone hauls you home, but it jettisons
   // a share of your cargo to manage the load. The risk side of expeditions.
   Game.prototype.emergencyTow = function () {
+    if (!this.towAvailable()) return;
+    if (this.mission?.linked) G.Expedition.detach(this);
     const p = this.player,
       c = p.cargo;
     const loss = CFG.player.towCargoLoss;
     c.m *= 1 - loss;
     c.c *= 1 - loss;
     c.k *= 1 - loss;
-    p.incoming.m = p.incoming.c = p.incoming.k = 0;
     p.x = this.base.x;
     p.y = this.base.y + 24;
     p.vx = p.vy = 0;
     p.energy = this.stats.energyMax * CFG.player.towEnergyFrac;
     p.brownout = false;
-    this.cam.snap(p.x, p.y, this.stats.influence, this.iw);
-    G.UI.toast("Emergency tow — " + Math.round(loss * 100) + "% of your cargo was jettisoned on the way home.", 4200);
+    p._trail.length = 0;
+    G.Route?.reset(this);
+    if (this.mission) G.Chart?.record(this);
+    this.settleCargo();
+    this.cam.snap(p.x, p.y, this.stats.influence, this.iw, this.ih);
+    G.UI.toast("Towed to BASE · " + Math.round(loss * 100) + "% of carried ore lost", 3200);
   };
 
   // Throttled hint when the laser glances off obsidian without the drill.
   Game.prototype.noteObsidianHit = function () {
+    // Don't cover 04's first words with a toast about the seal.
+    if (this.signal?.radio && this.mission && !this.mission.rescued) return;
     if (this._obsHintT != null && this.time - this._obsHintT < 18) return;
     this._obsHintT = this.time;
-    G.UI.toast("OBSIDIAN — your laser can't cut this glassrock. Research the PLASMA DRILL at the Shipyard.", 4200);
+    if (G.practice) return G.UI.toast("Glass reflects your beam · Turn to aim the bounce", 3000);
+    G.UI.toast("Obsidian reflects your beam. Fit the Plasma Drill at the Shipyard to cut through.", 4200);
   };
 
   // Nearest unmined Catalyst vein to a point (cell scan, capped). For the
@@ -308,36 +408,37 @@
   // (Ascend/prestige was cut — wrong genre fit. The world persists.)
 
   Game.prototype.resetGame = function () {
-    G.Save.clear();
+    if (!G.Save.clear()) return;
     this.state = Eco.defaultState();
-    this.world = new G.World((Math.random() * 1e9) >>> 0);
-    const bp = this.world.basePos();
-    this.base = new G.Base(bp.x, bp.y);
-    this.player = new G.Player(bp.x, bp.y);
-    this.factories = [];
-    this.structures = [];
-    this.shipyard = null;
-    this.genWrecks();
+    this.time = 0;
+    this._obsHintT = null;
+    if (!G.devMode) G.DEV.biome = "default";
+    this.startNew();
     this.particles = [];
     this.pickups = [];
     this.cable.active = false;
     this.botIncomeEMA = 0;
     this._botAccum = 0;
-    this.time = 0;
-    this.recomputeStats();
-    this.player.energy = this.stats.energyMax;
-    this.cam.snap(bp.x, bp.y, this.stats.influence, this.iw);
+    this._lastNearBase = undefined;
+    this._tripT = this.tripCount = this.lastTripT = 0;
+    this.cam.snap(this.player.x, this.player.y, this.stats.influence, this.iw, this.ih);
     G.UI.close();
     G.UI.updateHUD(this);
-    G.UI.toast("Progress reset. New core seeded.", 4000);
+    if (!this.mission) G.UI.toast("Progress reset. New core seeded.", 4000);
   };
 
   Game.prototype.toggleDev = function (key) {
+    if (!G.devMode && !Eco.PLAYER_SETTINGS.includes(key)) return;
     G.DEV[key] = !G.DEV[key];
+    if (key === "sound") {
+      if (G.DEV.sound) G.Audio?.unlock();
+      else G.Audio?.suspend();
+    }
     G.Save.save(this);
   };
 
   Game.prototype.setDevValue = function (key, val) {
+    if (!G.devMode) return;
     G.DEV[key] = val;
     this.recomputeStats();
     // Debounce the save: dragging a slider fires many input events, and a full
@@ -347,10 +448,9 @@
     this._devSaveT = setTimeout(() => G.Save.save(this), 400);
   };
 
-  // Dev: switch terrain biome -> re-roll the core with the same seed so you can
-  // compare shapes/ore. Keeps progress; just regenerates and re-places wrecks.
+  // Developer slot only. Reroll terrain while keeping equipment.
   Game.prototype.setBiome = function (id) {
-    if (!G.BIOMES || !G.BIOMES[id]) return;
+    if (!G.devMode || !G.BIOMES || !G.BIOMES[id]) return;
     G.DEV.biome = id;
     this.world = new G.World((Math.random() * 1e9) >>> 0);
     this.genWrecks();
@@ -360,8 +460,11 @@
     this.player.x = bp.x;
     this.player.y = bp.y;
     this.player.vx = this.player.vy = 0;
+    this.player._trail.length = 0;
+    this.haul = null;
+    G.Route?.reset(this);
     this.recomputeStats();
-    this.cam.snap(bp.x, bp.y, this.stats.influence, this.iw);
+    this.cam.snap(bp.x, bp.y, this.stats.influence, this.iw, this.ih);
     G.Save.save(this);
     G.UI.updateHUD(this);
     if (G.UI.open) G.UI.refresh(this);
@@ -372,11 +475,45 @@
   Game.prototype.openBuild = function () {
     if (this.player.nearBase) {
       G.UI.openPanel("base", this.base, this);
+      if (this.mission || this.firstTrip() === "fit") return;
       G.UI.tab = "structures";
       G.UI.refresh(this);
     } else {
       G.UI.toast("Return to base range to build & upgrade.", 2200);
     }
+  };
+
+  Game.prototype.pinSite = function (id) {
+    if (!this.mission) return;
+    if (id === "rescue" && !this.mission.heard && !this.mission.waiting) return;
+    if (id === "search" && !G.Expedition.searchTarget(this)) return;
+    this.mission.pin = id;
+    G.UI.updateHUD(this);
+  };
+
+  // The lesson follows the real bank and hold, including detours, reloads and tows.
+  Game.prototype.firstTrip = function () {
+    if (!this.world.starter || this.state.levels.laserPower || this.player.brownout ||
+        this.mission?.linked || this.mission?.waiting || this.mission?.rescued) return null;
+    if (this.state.minerals + this.player.cargo.m >= CFG.cost.laserPower.minerals) {
+      return this.player.nearBase ? "fit" : "home";
+    }
+    return "mine";
+  };
+
+  Game.prototype.starterTarget = function () {
+    const w = this.world, seam = w.starter;
+    let best = null, distance = Infinity;
+    for (const id of seam.cells) {
+      if (w.density[id] <= w.cfg.threshold) continue;
+      const x = w.worldX(id % w.P), y = w.worldY(Math.floor(id / w.P));
+      const d = U.dist2(x, y, seam.x, seam.y);
+      if (d < distance) {
+        best = { x, y };
+        distance = d;
+      }
+    }
+    return best;
   };
 
   // ---- particles ----
@@ -385,16 +522,8 @@
     if (Math.random() > 0.45) return;
     const a = Math.random() * TAU;
     const s = 20 + Math.random() * 40;
-    this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.4 + Math.random() * 0.3, max: 0.7, c: COL.beam });
-  };
-  // Subtle rock debris kicked off while carving worthless rock — drifts + fades,
-  // never homes to the ship (nothing valuable was mined).
-  Game.prototype.spawnDust = function (x, y) {
-    if (this.particles.length > 260) return;
-    if (Math.random() > 0.5) return;
-    const a = Math.random() * TAU;
-    const s = 6 + Math.random() * 16;
-    this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + Math.random() * 0.4, max: 1.2, c: COL.dim });
+    const c = this.world.sites ? G.Regions.ore(this.world, x, y, "crystal") : COL.beam;
+    this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.4 + Math.random() * 0.3, max: 0.7, c });
   };
   Game.prototype.spawnDeposit = function (x, y) {
     for (let i = 0; i < 4; i++) {
@@ -402,32 +531,27 @@
       this.particles.push({ x, y, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30, life: 0.6, max: 0.6, c: COL.crystal });
     }
   };
-  // Ore mote spawned at (x,y) that arcs into the ship.
-  Game.prototype.spawnCollect = function (x, y) {
-    if (this.particles.length > 320) return;
-    if (Math.random() > 0.7) return;
-    this._mote(x + (Math.random() - 0.5) * 6, y + (Math.random() - 0.5) * 6, this.player, 0, 0, COL.mineralDot);
-  };
   // Ore mote that arcs into a mining bot as it receives minerals.
   Game.prototype.spawnBotCollect = function (x, y, bot) {
     if (this.particles.length > 320) return;
     if (Math.random() > 0.85) return;
-    this._mote(x + (Math.random() - 0.5) * 4, y + (Math.random() - 0.5) * 4, bot, 0, 0, COL.mineralDot);
+    this._mote(x + (Math.random() - 0.5) * 4, y + (Math.random() - 0.5) * 4, bot, 0, 0, G.Regions.ore(this.world, x, y));
   };
-  // Ore mote that arcs from the ship into a base/factory while depositing.
+  // A depot collecting stray ore uses a single mote. Player hauls have a separate effect.
   Game.prototype.spawnDepositMote = function (sx, sy, tx, ty) {
     if (this.particles.length > 320) return;
     if (Math.random() > 0.55) return;
     this._mote(sx + (Math.random() - 0.5) * 6, sy + (Math.random() - 0.5) * 6, null, tx, ty, COL.charge);
   };
-  // Bundled ore mote: arcs to the ship and is credited to cargo on arrival.
+  // Visual only. Never let the particle budget or a reload change a payout.
   Game.prototype.spawnCargoMote = function (x, y, m, c, k) {
-    const col = k > 0 ? COL.catalyst : c > 0 ? COL.crystal : COL.mineralDot;
-    this._mote(x + (Math.random() - 0.5) * 5, y + (Math.random() - 0.5) * 5, this.player, 0, 0, col, { m: m, c: c, k: k });
+    if (this.particles.length > 320) return;
+    const col = G.Regions.ore(this.world, x, y, k > 0 ? "catalyst" : c > 0 ? "crystal" : "ore");
+    this._intake = this._mote(x + (Math.random() - 0.5) * 5, y + (Math.random() - 0.5) * 5, this.player, 0, 0, col);
   };
   // target: a live entity (homes to target.x/target.y) or null for fixed (tx,ty).
-  Game.prototype._mote = function (x0, y0, target, tx, ty, c, bundle) {
-    this.particles.push({
+  Game.prototype._mote = function (x0, y0, target, tx, ty, c) {
+    const pellet = {
       mote: true,
       x: x0,
       y: y0,
@@ -437,14 +561,16 @@
       tx: tx,
       ty: ty,
       t: 0,
-      dur: 0.55 + Math.random() * 0.4,
+      dur: target === this.player ? 0.18 + Math.random() * 0.12 : 0.55 + Math.random() * 0.4,
       arc: (Math.random() * 2 - 1) * 0.22, // random narrow arc
       c: c,
-      bundle: bundle || null,
-    });
+    };
+    this.particles.push(pellet);
+    return pellet;
   };
   Game.prototype.updateParticles = function (dt) {
     const p = this.particles;
+    const drag = Math.pow(0.92, dt * 60);
     for (let i = p.length - 1; i >= 0; i--) {
       const q = p[i];
       if (q.mote) {
@@ -460,25 +586,23 @@
         const o = 1 - u;
         q.x = o * o * q.x0 + 2 * o * u * cx + u * u * tx;
         q.y = o * o * q.y0 + 2 * o * u * cy + u * u * ty;
-        if (q.t >= 1) {
-          if (q.bundle) {
-            const pl = this.player,
-              bnd = q.bundle;
-            pl.cargo.m += bnd.m;
-            pl.cargo.c += bnd.c;
-            pl.cargo.k += bnd.k;
-            pl.incoming.m = Math.max(0, pl.incoming.m - bnd.m);
-            pl.incoming.c = Math.max(0, pl.incoming.c - bnd.c);
-            pl.incoming.k = Math.max(0, pl.incoming.k - bnd.k);
-          }
-          p.splice(i, 1);
-        }
+        if (q.t >= 1 && q.collector) {
+          // Reuse the same pellet and colour. Its second leg starts precisely
+          // where it met the moving ship. Settlement already happened once.
+          q.x0 = q.x = tx;
+          q.y0 = q.y = ty;
+          q.target = q.collector;
+          q.collector = null;
+          q.arc = -q.arc * 1.6;
+          q.dur = G.DEV.reducedMotion ? .16 : .42 + Math.min(.26, U.dist(tx, ty, q.target.x, q.target.y) / 550);
+          q.t = 0;
+        } else if (q.t >= 1) p.splice(i, 1);
         continue;
       }
       q.x += q.vx * dt;
       q.y += q.vy * dt;
-      q.vx *= 0.92;
-      q.vy *= 0.92;
+      q.vx *= drag;
+      q.vy *= drag;
       q.life -= dt;
       if (q.life <= 0) p.splice(i, 1);
     }
@@ -508,8 +632,9 @@
 
   Game.prototype.updatePickups = function (dt) {
     const pl = this.player;
-    const siphon = Eco.ownsAugment(this.state, "siphon");
-    const range = CFG.pickup.pullRange * this.stats.sqrtI * G.DEV.pickupRange;
+    const siphon = !pl.brownout && Eco.ownsAugment(this.state, "siphon");
+    const tractor = !pl.brownout && Eco.ownsAugment(this.state, "tractor");
+    const range = CFG.pickup.pullRange * this.stats.sqrtI * G.DEV.pickupRange * (tractor ? 2 : 1);
     const r2 = siphon ? Infinity : range * range;
     // Ore Depot (try-it structure): collects loose pickups within a wide radius
     // and banks them directly to state (skips the cargo path).
@@ -552,17 +677,35 @@
         pk.m -= m;
         pk.c -= c;
         pk.k -= k;
-        pl.incoming.m += m;
-        pl.incoming.c += c;
-        pl.incoming.k += k;
-        this.spawnCargoMote(pk.x, pk.y, m, c, k);
+        pl.collect(this, pk.x, pk.y, m, c, k);
         pk.cd = 0.12;
       }
     }
   };
 
+  // Settle after movement AND pickups, including the frame a menu is opened.
+  Game.prototype.settleCargo = function () {
+    const p = this.player, c = p.cargo;
+    p.nearBase = p.inBase = U.dist(p.x, p.y, this.base.x, this.base.y) <= this.stats.baseRange;
+    const collector = p.nearBase ? this.base : this.structures.find(s => s.kind === "depot" &&
+      U.dist(p.x, p.y, s.x, s.y) <= CFG.structures.depot.pullRange * this.stats.sqrtI);
+    const arrived = collector && collector !== this._collector;
+    this._collector = collector;
+    const intake = this._intake;
+    this._intake = null;
+    const carrying = p.cargoLoad > 0;
+    p.cargoLoad = c.m + c.c + c.k;
+    if (p.cargoLoad <= 0 || (!collector && !G.DEV.magnet)) return;
+    this.addResources(c.m, c.c, c.k, false);
+    if (arrived && (carrying || !intake)) {
+      this.haul = G.Effects.startHaul(this, c, collector);
+    } else if (intake && collector) intake.collector = collector;
+    p.cargoLoad = c.m = c.c = c.k = 0;
+  };
+
   // ---- interaction ----
   Game.prototype.buildings = function () {
+    if (G.practice) return [];
     const b = [this.base].concat(this.factories);
     if (this.shipyard) b.push(this.shipyard);
     return b;
@@ -572,6 +715,10 @@
   };
   Game.prototype.wreckExposed = function (wr) {
     return !wr.salvaged && this.world.densityAt(wr.x, wr.y) <= this.world.cfg.threshold;
+  };
+  Game.prototype.canSalvage = function (wr, x, y) {
+    return U.dist(x, y, wr.x, wr.y) <= CFG.wreck.salvageRange * this.stats.sqrtI &&
+      this.wreckExposed(wr) && !this.world.obsidianBetween(x, y, wr.x, wr.y);
   };
   Game.prototype._nearestBuilding = function (x, y) {
     let best = null,
@@ -590,7 +737,7 @@
     let best = null,
       bd = rng;
     for (const wr of this.wrecks) {
-      if (!this.wreckExposed(wr)) continue;
+      if (!this.canSalvage(wr, x, y)) continue;
       const d = U.dist(x, y, wr.x, wr.y);
       if (d <= bd) {
         bd = d;
@@ -602,7 +749,7 @@
 
   // Tow is offered while browned out with no recharge source in reach.
   Game.prototype.towAvailable = function () {
-    return this.player.brownout && !this.player.rechargeSource;
+    return this.player.brownout && !this.player.nearBase && !this.player.rechargeSource;
   };
 
   Game.prototype.handleInput = function () {
@@ -614,8 +761,9 @@
         if (G.UI.open && G.UI.building === near) G.UI.close();
         else G.UI.openPanel(near.panel, near, this);
       } else if (this.towAvailable()) {
-        this.emergencyTow();
-      } else {
+        G.UI.openPanel("tow", null, this);
+        return;
+      } else if (!G.practice) {
         G.UI.toast("Move within range of a structure to access its controls.", 2200);
       }
     }
@@ -624,12 +772,12 @@
     for (const tap of taps) {
       const ix = (tap.x / this.cssW) * this.iw;
       const iy = (tap.y / this.cssH) * this.ih;
-      // browned out: tapping your own ship calls the emergency tow
+      // Show the loss before committing. A steering gesture can never accept.
       if (this.towAvailable()) {
         const ps = this.cam.worldToScreen(this.player.x, this.player.y, this.iw, this.ih);
         if (U.dist(ix, iy, ps.x, ps.y) < 20) {
-          this.emergencyTow();
-          continue;
+          G.UI.openPanel("tow", null, this);
+          return;
         }
       }
       // tap an exposed wreck to salvage
@@ -643,14 +791,15 @@
         }
       }
       if (wreck) {
-        if (U.dist(this.player.x, this.player.y, wreck.x, wreck.y) <= CFG.wreck.salvageRange * this.stats.sqrtI) this.salvageWreck(wreck);
-        else G.UI.toast("Move closer to salvage the wreck.", 2200);
+        if (this.canSalvage(wreck, this.player.x, this.player.y)) this.salvageWreck(wreck);
+        else G.UI.toast("Move closer with a clear path to the wreck.", 2200);
         continue;
       }
       let hit = null;
       for (const b of this.buildings()) {
         const sp = this.cam.worldToScreen(b.x, b.y, this.iw, this.ih);
-        const rPix = Math.max(b.r * this.cam.scale, 10) + 12;
+        const hitRadius = b === this.base && this.mission ? 35 : b.r;
+        const rPix = Math.max(hitRadius * this.cam.scale, 10) + 12;
         if (U.dist(ix, iy, sp.x, sp.y) < rPix) {
           hit = b;
           break;
@@ -673,6 +822,7 @@
   // ---- main update ----
   Game.prototype.simulate = function (dt, frozen) {
     this.time += dt;
+    if (frozen && this.signal) this.signal.at += dt;
     // core pulse events (dev): periodic ×2 yield windows
     if (G.DEV.corePulse) {
       if (this._pulseActive > 0) {
@@ -689,11 +839,23 @@
       this._pulseActive = 0;
     }
     this.base.update(dt);
-    for (const f of this.factories) f.update(dt, this);
+    if (!frozen) for (const f of this.factories) f.update(dt, this);
     if (this.structures) for (const st of this.structures) st.update(dt);
-    if (!frozen) this.player.update(dt, this.input, this.stats, this.world, this);
+    if (!frozen) {
+      this.player.update(dt, this.input, this.stats, this.world, this);
+      this.updatePickups(dt);
+      if (this.mission) {
+        G.Expedition.update(this, dt);
+        G.Chart?.record(this);
+      }
+    } else if (this.player.nearBase) {
+      this.player.energy = Math.min(this.stats.energyMax, this.player.energy + this.stats.recharge * G.DEV.recharge * dt);
+    }
+    this.settleCargo();
+    if (!frozen) G.Route?.record(this);
+    G.Audio?.update(dt, this, frozen);
+    G.Effects.updateHaul(this, dt);
     this.updateParticles(dt);
-    this.updatePickups(dt);
 
     // recharge cable -> attaches to whichever source is recharging us
     const src = this.player.rechargeSource;
@@ -706,11 +868,18 @@
 
     const vx = frozen ? 0 : this.player.vx,
       vy = frozen ? 0 : this.player.vy;
-    this.cam.update(dt, this.player.x, this.player.y, vx, vy, this.stats.influence, this.iw);
+    this.cam.update(dt, this.player.x, this.player.y, vx, vy, this.stats.influence, this.iw, this.ih);
 
-    if (this._lastNearBase !== this.player.nearBase) {
+    const goal = this.firstTrip();
+    this._hudTimer += dt;
+    if (this._lastNearBase !== this.player.nearBase || this._lastGoal !== goal || this._lastMode !== this.input.mode ||
+        this._hudTimer >= (this.haul ? 1 / 30 : frozen ? 0.5 : 0.12)) {
+      this._hudTimer = 0;
+      this._lastMode = this.input.mode;
+      this._lastGoal = goal;
       this._lastNearBase = this.player.nearBase;
-      G.UI.setBuildEnabled(this.player.nearBase);
+      G.UI.setBuildEnabled(this.player.nearBase && !G.practice);
+      G.UI.updateHUD(this);
     }
     // Trip clock (for tuning the expedition rhythm): time spent away from base
     // per round trip. Surfaced in the dev FPS readout.
@@ -718,16 +887,12 @@
       if (!this.player.nearBase) {
         this._tripT = (this._tripT || 0) + dt;
       } else {
-        if (this._tripT > 3) {
+        if (this._tripT > 0) {
           this.lastTripT = this._tripT;
           this.tripCount = (this.tripCount || 0) + 1;
         }
         this._tripT = 0;
       }
-    }
-    if (this._lastBrownout !== this.player.brownout) {
-      this._lastBrownout = this.player.brownout;
-      if (G.UI.el && G.UI.el.hud) G.UI.el.hud.classList.toggle("brownout", this.player.brownout);
     }
 
     this._secTimer += dt;
@@ -735,8 +900,6 @@
       this.botIncomeEMA = U.lerp(this.botIncomeEMA, this._botAccum / this._secTimer, 0.4);
       this._botAccum = 0;
       this._secTimer = 0;
-      G.UI.updateHUD(this);
-      if (G.UI.open) G.UI.refresh(this);
       this.compassCatalyst = Eco.ownsAugment(this.state, "resonance") ? this.findNearestSpecial(this.player.x, this.player.y) : null;
     }
     this._saveTimer += dt;
@@ -748,10 +911,11 @@
     if (!frozen) {
       const wr = this._nearestWreck(this.player.x, this.player.y);
       const near = this._nearestBuilding(this.player.x, this.player.y);
-      const L = { base: "Tap base · or press E", factory: "Tap factory · or press E", shipyard: "Tap shipyard · or press E" };
-      G.UI.setPrompt(
-        wr ? "Tap to salvage wreck · or press E" : near ? L[near.panel] : this.towAvailable() ? "OUT OF CHARGE — tap your ship (or press E): emergency tow, −" + Math.round(CFG.player.towCargoLoss * 100) + "% cargo" : null
-      );
+      const action = this.input.mode === "keyboard" ? "E · " : this.input.mode === "touch" ? "Tap " : "Click ";
+      const object = wr ? "wreck to salvage" : near ? near.panel === "base" ? "BASE" : near.panel === "factory" ? "Factory" : "Shipyard" :
+        this.towAvailable() ? "ship to review tow" : null;
+      const keyLabel = wr ? "Salvage wreck" : near ? "Open " + object : "Review tow cost";
+      G.UI.setPrompt(object ? action + (this.input.mode === "keyboard" ? keyLabel : object) : null);
     } else {
       G.UI.setPrompt(null);
     }
@@ -777,16 +941,14 @@
       iw = this.iw,
       ih = this.ih;
     const inv = G.DEV.invertTerrain;
-    const g = ctx.createRadialGradient(iw / 2, ih / 2, 0, iw / 2, ih / 2, Math.max(iw, ih) * 0.7);
-    g.addColorStop(0, inv ? COL.bgCenterAlt : COL.bgCenter);
-    g.addColorStop(1, inv ? COL.bgAlt : COL.bg);
-    ctx.fillStyle = g;
+    const light = this.world.sites ? G.Regions.light(this.world, this.cam.x, this.cam.y) : null;
+    ctx.fillStyle = inv ? COL.bgCenterAlt : light?.air || COL.bgCenter;
     ctx.fillRect(0, 0, iw, ih);
 
     // screen shake (dev): jitter the world layers while mining
     let shx = 0,
       shy = 0;
-    if (G.DEV.screenShake && this.player.beam.active) {
+    if (G.DEV.screenShake && !G.DEV.reducedMotion && this.player.beam.active) {
       shx = (Math.random() * 2 - 1) * 1.6;
       shy = (Math.random() * 2 - 1) * 1.6;
     }
@@ -813,14 +975,25 @@
     } else {
       this.world._extraScans = null;
     }
-    this.world.render(ctx, this.cam, iw, ih, this.time, scan);
-    if (G.DEV.parallaxStars) this.drawParallax(ctx, iw, ih); // over terrain so it's visible
+    // The solid rock itself occludes the distant lights.
+    if (G.DEV.parallaxStars) this.drawParallax(ctx, iw, ih);
+    this.world.render(ctx, this.cam, iw, ih, this.time, scan, false, light);
     this.drawWrecks(ctx, iw, ih);
     this.drawPickups(ctx, iw, ih);
-    if (G.DEV.grid) this.drawGrid(ctx, iw, ih); // over terrain, under the ship
+    if (G.DEV.grid) this.drawGrid(ctx, iw, ih, light); // over terrain, under the ship
+    if (light) G.Regions.rim(this.world, ctx, this.cam, iw, ih);
     this.drawPulse(ctx, iw, ih);
     this.drawEntities(ctx, iw, ih);
+    if (this.mission) G.Expedition.drawSites(this, ctx);
     this.drawParticles(ctx, iw, ih);
+    if (G.DEV.fog) this.world.drawFog(ctx, this.cam, iw, ih, this.player, this.stats.scannerRange);
+    if (G.DEV.vignette) this.drawPeriphery(ctx, iw, ih);
+    if (this.firstTrip() === "mine") this.drawStarter(ctx, iw, ih);
+    this.drawCable(ctx, iw, ih);
+    G.Effects.drawHaul(ctx, this);
+    this.drawBeam(ctx, iw, ih);
+    this.drawShip(ctx, iw, ih);
+    if (this.mission) G.Expedition.drawBearings(this, ctx);
     ctx.restore();
 
     // depth haze (dev): world-anchored radial darkening toward the planet's
@@ -861,6 +1034,41 @@
     this.drawOverlay(ctx, iw, ih);
   };
 
+  // Keep a single survey mark visible before the short-range scanner reaches it.
+  Game.prototype.drawStarter = function (ctx, iw, ih) {
+    const target = this.starterTarget();
+    if (!target) return;
+    const at = this.cam.worldToScreen(target.x, target.y, iw, ih);
+    const x = U.clamp(at.x, 14, iw - 14), y = U.clamp(at.y, 32, ih - 40);
+    const pulse = G.DEV.reducedMotion ? 0 : Math.sin(this.time * 3);
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.strokeStyle = COL.crystal;
+    ctx.fillStyle = COL.mineralDot;
+    ctx.shadowBlur = gb(4);
+    ctx.shadowColor = COL.bright;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-9, -3);
+    ctx.lineTo(-9, 3);
+    ctx.lineTo(-6, 3);
+    ctx.moveTo(9, -3);
+    ctx.lineTo(9, 3);
+    ctx.lineTo(6, 3);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-2.5, -2.5, 5, 5);
+    ctx.rotate(-Math.PI / 4);
+    if (x !== at.x || y !== at.y) ctx.rotate(Math.atan2(at.y - y, at.x - x) - Math.PI / 2);
+    const dy = -8 + pulse;
+    ctx.moveTo(-4, dy - 3);
+    ctx.lineTo(0, dy);
+    ctx.lineTo(4, dy - 3);
+    ctx.stroke();
+    ctx.restore();
+  };
+
   // Buried wrecks: a faint hint when buried, a clear ship + ring when dug free.
   Game.prototype.drawWrecks = function (ctx, iw, ih) {
     const cam = this.cam;
@@ -869,6 +1077,8 @@
       const sp = cam.worldToScreen(wr.x, wr.y, iw, ih);
       if (sp.x < -10 || sp.y < -10 || sp.x > iw + 10 || sp.y > ih + 10) continue;
       const exposed = this.world.densityAt(wr.x, wr.y) <= this.world.cfg.threshold;
+      if (!exposed && this.mission && U.dist(this.player.x, this.player.y, wr.x, wr.y) >
+          CFG.wreck.beaconRange * this.stats.sqrtI) continue;
       ctx.save();
       if (!exposed) {
         // buried hint dot — barely visible unless you're close
@@ -881,11 +1091,11 @@
         // giving the exact position away.
         const dp = U.dist(this.player.x, this.player.y, wr.x, wr.y);
         const bRange = CFG.wreck.beaconRange * this.stats.sqrtI;
-        if (dp <= bRange) {
+        if (dp <= bRange && this.radio?.source !== wr && !G.DEV.reducedMotion) {
           const period = CFG.wreck.beaconPeriod;
           // each wreck pulses on its own phase so multiple don't sync
-          const phase = (wr.x * 0.013 + wr.y * 0.029) % 1;
-          const t = ((this.time / period) + phase) % 1; // 0..1, ring radius
+          const phase = this.time / period + wr.x * 0.013 + wr.y * 0.029;
+          const t = phase - Math.floor(phase); // always [0, 1), including negative coordinates
           const ringR = t * bRange * cam.scale;
           const prox = 1 - dp / bRange; // closer = brighter
           ctx.globalAlpha = (1 - t) * 0.65 * prox;
@@ -914,7 +1124,7 @@
         ctx.lineTo(sp.x + r * 0.7, sp.y - r * 0.2);
         ctx.stroke();
         // interaction ring when the player is in salvage range
-        if (U.dist(this.player.x, this.player.y, wr.x, wr.y) <= CFG.wreck.salvageRange * this.stats.sqrtI) {
+        if (this.canSalvage(wr, this.player.x, this.player.y)) {
           ctx.globalAlpha = 0.5;
           ctx.setLineDash([2, 3]);
           ctx.beginPath();
@@ -927,28 +1137,82 @@
     }
   };
 
-  // Drifting parallax dust layer (dev), moves slower than the world.
+  // Hash absolute tiles on each plane. Wrapping a screen-sized pattern would
+  // replace every star at once when the camera crossed a tile boundary.
+  const starPlanes = [
+    { pitch: 45, depth: 0.34, salt: 71, size: 1, color: COL.crystal },
+    { pitch: 65, depth: 0.59, salt: 97, size: 1.35, color: COL.bright },
+  ];
   Game.prototype.drawParallax = function (ctx, iw, ih) {
-    const tile = 46;
-    const off = 0.3;
-    let ox = (-this.cam.x * this.cam.scale * off) % tile;
-    if (ox < 0) ox += tile;
-    let oy = (-this.cam.y * this.cam.scale * off) % tile;
-    if (oy < 0) oy += tile;
+    if (G.DEV.reducedMotion) return;
+    const cam = this.cam, scale = cam.scale;
+    const density = 0.65 * Math.min(1, scale * scale);
     ctx.save();
-    for (let gy = -1; gy * tile - oy < ih; gy++) {
-      for (let gx = -1; gx * tile - ox < iw; gx++) {
-        const h = U.hash2(gx, gy, this.world.seed + 71);
-        if (h > 0.55) continue;
-        const sx = (gx * tile - ox + U.hash2(gx, gy, 13) * tile) | 0;
-        const sy = (gy * tile - oy + U.hash2(gx, gy, 29) * tile) | 0;
-        const tw = 0.7 + 0.3 * Math.sin(this.time * 1.5 + gx * 2 + gy);
-        ctx.globalAlpha = (h < 0.12 ? 0.9 : 0.5) * tw;
-        ctx.fillStyle = h < 0.12 ? COL.bright : COL.crystal;
-        ctx.fillRect(sx, sy, h < 0.12 ? 2 : 1, 1);
+    for (const plane of starPlanes) {
+      const seed = this.world.seed + plane.salt, tile = plane.pitch * scale;
+      const ox = iw / 2 - cam.x * plane.depth * scale;
+      const oy = ih / 2 - cam.y * plane.depth * scale;
+      const x0 = Math.floor((-2 - ox) / tile), y0 = Math.floor((-2 - oy) / tile);
+      const x1 = Math.floor((iw + 2 - ox) / tile), y1 = Math.floor((ih + 2 - oy) / tile);
+      ctx.fillStyle = plane.color;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const h = U.hash2(x, y, seed) / density;
+          if (h >= 1) continue;
+          // Subpixel movement and a gradual fade avoid stepping as the camera
+          // eases to a stop or the pilot fits equipment that changes zoom.
+          const sx = ox + (x + U.hash2(x, y, seed + 1)) * tile;
+          const sy = oy + (y + U.hash2(x, y, seed + 2)) * tile;
+          ctx.globalAlpha = 0.54 * (1 - h * h);
+          ctx.fillRect(sx - plane.size / 2, sy - plane.size / 2, plane.size, plane.size);
+        }
       }
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
+  };
+
+  // Lens dispersion. Blue stays registered to the rock while green and
+  // red spread outwards. Complementary masks keep flat colours unchanged.
+  // Work in normalized coordinates so portrait and landscape match.
+  Game.prototype.drawPeriphery = function (ctx, w, h) {
+    let lens = this._lens;
+    if (!lens || lens.w !== w || lens.h !== h) {
+      const mask = (d, channel) => {
+        const g = d.createRadialGradient(0, 0, .64, 0, 0, 1.34);
+        for (const [t, value] of [[0, 0], [.3, 22], [.65, 153], [1, 255]]) {
+          g.addColorStop(t, channel === "r" ? "rgb(" + value + ",0,0)" :
+            channel === "g" ? "rgb(0," + value + ",0)" :
+              "rgb(" + (255 - value) + "," + (255 - value) + ",255)");
+        }
+        return g;
+      };
+      const split = (channel, shift) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const d = canvas.getContext("2d", { alpha: false });
+        d.setTransform(w / 2, 0, 0, h / 2, w / 2, h / 2);
+        d.fillStyle = mask(d, channel);
+        return { d, x: 1 + shift / w, y: 1 + shift / h };
+      };
+      const spread = Math.min(8, Math.min(w, h) * .022);
+      lens = this._lens = { w, h, keep: mask(ctx), layers: [split("r", spread * 2), split("g", spread)] };
+    }
+    // Take both samples before changing the original. No pixel readback,
+    // downsampling or blur. Draw the pilot, cutter and instruments afterwards.
+    for (const { d, x, y } of lens.layers) {
+      d.globalCompositeOperation = "copy";
+      d.drawImage(ctx.canvas, -x, -y, 2 * x, 2 * y);
+      d.globalCompositeOperation = "multiply";
+      d.fillRect(-1, -1, 2, 2);
+    }
+    ctx.save();
+    ctx.setTransform(w / 2, 0, 0, h / 2, w / 2, h / 2);
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = lens.keep;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.globalCompositeOperation = "lighter";
+    for (const { d } of lens.layers) ctx.drawImage(d.canvas, -1, -1, 2, 2);
     ctx.restore();
   };
 
@@ -971,7 +1235,7 @@
 
   // Fixed grid anchored in world space (the ship flies over it). Spacing
   // adapts in powers of two so on-screen density stays sensible at any zoom.
-  Game.prototype.drawGrid = function (ctx, iw, ih) {
+  Game.prototype.drawGrid = function (ctx, iw, ih, light) {
     const gr = CFG.render.grid;
     const cam = this.cam;
     let ws = gr.world;
@@ -993,8 +1257,8 @@
     const hw = iw / 2,
       hh = ih / 2;
     ctx.save();
-    ctx.globalAlpha = gr.alpha;
-    ctx.strokeStyle = COL.grid;
+    ctx.globalAlpha = light ? gr.alpha * .72 : gr.alpha;
+    ctx.strokeStyle = light?.glow || COL.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let wx = Math.ceil(minWX / ws) * ws; wx <= maxWX; wx += ws) {
@@ -1018,7 +1282,7 @@
       const sp = cam.worldToScreen(pk.x, pk.y, iw, ih);
       if (sp.x < -8 || sp.y < -8 || sp.x > iw + 8 || sp.y > ih + 8) continue;
       const tot = pk.m + pk.c + pk.k;
-      const col = pk.k > 0.01 ? COL.catalyst : pk.c > 0.01 ? COL.crystal : COL.mineralDot;
+      const col = G.Regions.ore(this.world, pk.x, pk.y, pk.k > 0.01 ? "catalyst" : pk.c > 0.01 ? "crystal" : "ore");
       const bob = Math.sin(this.time * 3 + pk.ph) * 1.3;
       const sz = U.clamp(1 + Math.sqrt(tot) * 0.5, 1.5, 4);
       const x = sp.x,
@@ -1082,10 +1346,8 @@
       }
     }
 
-    this.drawBase(ctx, bp.x, bp.y, Math.max(this.base.r * cam.scale, 9));
-    this.drawCable(ctx, iw, ih);
-    this.drawBeam(ctx, iw, ih);
-    this.drawShip(ctx, iw, ih);
+    if (this.mission) G.Expedition.drawStation(this, ctx, bp);
+    else this.drawBase(ctx, bp.x, bp.y, Math.max(this.base.r * cam.scale, 9));
   };
 
   Game.prototype.drawShipyard = function (ctx, x, y, r, spin) {
@@ -1282,27 +1544,45 @@
     const beams = this.player.beams;
     if (!beams || !beams.length) return;
     const cam = this.cam;
-    const thick = G.DEV.thickBeam || Eco.ownsAugment(this.state, "laserStrength");
-    const pr = 2 + Math.abs(Math.sin(this.time * 30)) * 0.8;
+    const thick = Eco.ownsAugment(this.state, "laserStrength");
+    const pr = (this.state.levels.laserPower ? 3 : 2) + (G.DEV.reducedMotion ? 0 : Math.abs(Math.sin(this.time * 30)) * 0.8);
     ctx.save();
-    ctx.strokeStyle = COL.beam;
-    ctx.lineWidth = thick ? 3 : 1;
-    ctx.shadowColor = COL.beam;
-    ctx.shadowBlur = gb(thick ? 5 : 3);
-    for (let i = 0; i < beams.length; i++) {
-      const a = cam.worldToScreen(beams[i].x1, beams[i].y1, iw, ih);
-      const c = cam.worldToScreen(beams[i].x2, beams[i].y2, iw, ih);
+    for (const beam of beams) {
+      const a = cam.worldToScreen(beam.x1, beam.y1, iw, ih);
+      const c = cam.worldToScreen(beam.x2, beam.y2, iw, ih);
+      ctx.lineWidth = thick ? (beam.reflected ? 2 : 3) : 1;
+      ctx.shadowColor = beam.reflected ? COL.obsidian : COL.beam;
+      ctx.shadowBlur = gb(thick || beam.reflected ? 5 : 3);
+      if (beam.reflected && !beam.hit) {
+        const fade = ctx.createLinearGradient(a.x, a.y, c.x, c.y);
+        fade.addColorStop(0, "#eadbff");
+        fade.addColorStop(1, "#bc91ff00");
+        ctx.strokeStyle = fade;
+      } else {
+        ctx.strokeStyle = beam.reflected ? "#eadbff" : COL.beam;
+      }
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(c.x, c.y);
       ctx.stroke();
     }
-    ctx.fillStyle = COL.player;
-    for (let i = 0; i < beams.length; i++) {
-      const c = cam.worldToScreen(beams[i].x2, beams[i].y2, iw, ih);
+    for (const beam of beams) {
+      if (!beam.hit) continue;
+      const c = cam.worldToScreen(beam.x2, beam.y2, iw, ih);
+      ctx.shadowColor = beam.glass || beam.reflected ? COL.obsidian : COL.beam;
+      ctx.fillStyle = beam.glass ? COL.obsidian : COL.player;
       ctx.beginPath();
       ctx.arc(c.x, c.y, pr, 0, TAU);
       ctx.fill();
+      if (beam.bounce) {
+        ctx.fillStyle = "#fff6ff";
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y - pr * 2.2);
+        ctx.lineTo(c.x + pr * 0.6, c.y);
+        ctx.lineTo(c.x, c.y + pr * 2.2);
+        ctx.lineTo(c.x - pr * 0.6, c.y);
+        ctx.fill();
+      }
     }
     ctx.restore();
   };
@@ -1312,24 +1592,7 @@
     const cam = this.cam;
     const sp = cam.worldToScreen(p.x, p.y, iw, ih);
     const r = Math.max(this.stats.playerRadius * cam.scale, 3.5);
-
-    // motion trail (dev)
-    if (G.DEV.shipTrail && p._trail.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = COL.player;
-      ctx.lineWidth = 1;
-      for (let i = 1; i < p._trail.length; i++) {
-        const a = cam.worldToScreen(p._trail[i - 1].x, p._trail[i - 1].y, iw, ih);
-        const b = cam.worldToScreen(p._trail[i].x, p._trail[i].y, iw, ih);
-        ctx.globalAlpha = (i / p._trail.length) * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      ctx.restore();
-    }
+    G.Effects.drawWake(ctx, this);
 
     ctx.save();
     ctx.translate(sp.x, sp.y);
@@ -1349,7 +1612,7 @@
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    if (p.thrusting > 0.05 && p.energy > 0) {
+    if (!G.DEV.shipTrail && p.thrusting > 0.05 && p.energy > 0) {
       ctx.strokeStyle = COL.bright;
       ctx.beginPath();
       ctx.moveTo(-r * 0.5, 0);
@@ -1409,22 +1672,17 @@
     const bx = sp.x + r * 1.9;
     const by = sp.y - bh / 2;
     ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    const low = frac <= CFG.player.energyLow || p.brownout;
+    ctx.fillStyle = low ? "rgba(255,134,96,0.32)" : "rgba(255,255,255,0.16)";
     ctx.fillRect(bx, by, bw, bh);
-    let col = COL.energy;
-    if (frac <= CFG.player.energyLow) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.time * 9);
-      col = pulse > 0.5 ? COL.danger : "#ffffff";
-      ctx.shadowColor = COL.danger;
-      ctx.shadowBlur = gb(3);
-    }
-    ctx.fillStyle = col;
+    ctx.fillStyle = low ? "#ff986e" : COL.energy;
     const fh = bh * frac;
     ctx.fillRect(bx, by + (bh - fh), bw, fh);
     ctx.restore();
 
     // cargo bar (amber vertical, to the screen-left of the ship)
-    const cfrac = U.clamp(p.maxCargo > 0 ? p.cargoLoad / p.maxCargo : 0, 0, 1);
+    const cargo = this.haul && !this.haul.spent ? p.cargoLoad + this.haul.remaining.reduce((a, b) => a + b, 0) : p.cargoLoad;
+    const cfrac = U.clamp(p.maxCargo > 0 ? cargo / p.maxCargo : 0, 0, 1);
     const cbx = sp.x - r * 1.9 - bw;
     ctx.save();
     ctx.fillStyle = "rgba(255,154,54,0.16)";
@@ -1439,13 +1697,24 @@
     ctx.fillRect(cbx, by + (bh - cfh), bw, cfh);
     ctx.restore();
 
-    // augment compasses: arc + needle pointing to base / nearest catalyst.
-    // They power down during a brownout (out of charge).
+    // A single purchased needle points down the verified return route.
     const owns = (id) => Eco.ownsAugment(this.state, id);
     const rc = r * 3.5; // pushed out so the arc clears the energy/cargo bars
+    if (!p.nearBase && this.state.levels.homeNav && (this.homeTurn || this.mission?.pin !== "home")) {
+      const target = this.homeTurn || this.base;
+      this._compass(ctx, sp.x, sp.y, rc, Math.atan2(target.y - p.y, target.x - p.x), COL.bright);
+    }
     if (owns("compass") && !p.brownout) {
-      const bs = cam.worldToScreen(this.base.x, this.base.y, iw, ih);
-      this._compass(ctx, sp.x, sp.y, rc, Math.atan2(bs.y - sp.y, bs.x - sp.x), COL.bright);
+      let closest = null, distance = Infinity;
+      for (const wreck of this.wrecks) {
+        if (wreck.salvaged) continue;
+        const d = U.dist2(p.x, p.y, wreck.x, wreck.y);
+        if (d < distance) {
+          closest = wreck;
+          distance = d;
+        }
+      }
+      if (closest) this._compass(ctx, sp.x, sp.y, rc * 1.35, Math.atan2(closest.y - p.y, closest.x - p.x), COL.crystal);
     }
     if (owns("resonance") && !p.brownout && this.compassCatalyst) {
       const cs = cam.worldToScreen(this.compassCatalyst.x, this.compassCatalyst.y, iw, ih);
@@ -1601,12 +1870,15 @@
         ctx.fillStyle = q.c;
         ctx.shadowColor = q.c;
         ctx.shadowBlur = gb(3);
-        ctx.fillRect((sp.x | 0) - 1, (sp.y | 0) - 1, 2, 2);
+        const r = q.target === this.player || q.target === this.base ? 1.75 : 1.2;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r, 0, TAU);
+        ctx.fill();
       } else {
         ctx.globalAlpha = U.clamp(q.life / q.max, 0, 1);
         ctx.shadowBlur = 0;
         ctx.fillStyle = q.c;
-        ctx.fillRect(sp.x | 0, sp.y | 0, 1, 1);
+        ctx.fillRect(sp.x | 0, sp.y | 0, q.size || 1, q.size || 1);
       }
     }
     ctx.globalAlpha = 1;
@@ -1629,22 +1901,8 @@
         fpsEl.style.display = "none";
       }
     }
-    // power brownout (out of charge): dim the screen with a red, stuttering flicker
-    if (this.player.brownout) {
-      const t = this.time;
-      const flick = 0.5 + 0.32 * Math.sin(t * 23) + 0.18 * Math.sin(t * 61 + 1.3);
-      d.save();
-      d.fillStyle = "rgba(6,2,1," + (0.34 + 0.2 * flick).toFixed(3) + ")";
-      d.fillRect(0, 0, W, H);
-      const vg = d.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.22, W / 2, H / 2, Math.max(W, H) * 0.72);
-      vg.addColorStop(0, "rgba(255,40,30,0)");
-      vg.addColorStop(1, "rgba(255,40,30," + (0.1 + 0.12 * flick).toFixed(3) + ")");
-      d.fillStyle = vg;
-      d.fillRect(0, 0, W, H);
-      d.restore();
-    }
     // slow top->bottom light sweep
-    if (G.DEV.sweep) {
+    if (G.DEV.sweep && !G.DEV.reducedMotion) {
       const sw = CFG.render.sweep;
       const bandH = H * sw.band;
       const t = (this.time % sw.period) / sw.period;
@@ -1668,17 +1926,6 @@
       d.restore();
     }
 
-    // vignette
-    if (G.DEV.vignette) {
-      const vg = d.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
-      vg.addColorStop(0, "rgba(0,0,0,0)");
-      vg.addColorStop(1, COL.vignette);
-      d.save();
-      d.fillStyle = vg;
-      d.fillRect(0, 0, W, H);
-      d.restore();
-    }
-
     // virtual joystick (input is in CSS px -> map to internal resolution)
     if (this.input.joyActive) {
       const scl = this.iw / this.cssW;
@@ -1692,6 +1939,10 @@
       d.beginPath();
       d.arc(bx, by, this.input.maxRadius * scl, 0, TAU);
       d.stroke();
+      d.strokeStyle = this.input.aiming ? COL.crystal : "rgba(255,185,80,0.6)";
+      d.beginPath();
+      d.arc(bx, by, CFG.flight.aimBand * scl, 0, TAU);
+      d.stroke();
       d.fillStyle = "rgba(255,154,54,0.5)";
       d.beginPath();
       d.arc(kx, ky, 22 * scl, 0, TAU);
@@ -1701,6 +1952,7 @@
   };
 
   Game.prototype.loop = function (t) {
+    if (document.hidden) return;
     let dt = (t - this._last) / 1000;
     this._last = t;
     if (!isFinite(dt) || dt <= 0) {
@@ -1710,6 +1962,10 @@
     if (dt > 0.1) dt = 0.1;
     this.fps += (1 / dt - this.fps) * 0.1;
     const sdt = Math.min(dt * G.DEV.gameSpeed, 0.25); // dev "Game Speed"
+    if (G.Chart?.open) {
+      G.Audio?.update(0, this, true);
+      return;
+    }
     this.handleInput();
     this.simulate(sdt, G.UI.open);
     this.render();

@@ -1,209 +1,151 @@
-# CORE — Roadmap
+# CORE · From the central dock to launch
 
-> One-file context for picking up development of CORE in a fresh session.
-> If you're a new agent: read this whole file before doing anything, then
-> ask which row from "The plan" to tackle.
+**Current playable build · b40 · First Rescue**
 
-## What this is
+[Campaign design](docs/GAME_DESIGN.md) · [Detailed demo brief](docs/CORE_DESIGN_PROMPT.md) · [Centre-out research](docs/CENTRE_OUT_RESEARCH.md) · [b31 historical review](docs/B31_REVIEW.md)
 
-**CORE** is a mobile-first browser game (vanilla JS + HTML5 Canvas, no build
-step, PWA-installable). You fly a small ship through the destructible core
-of a planet, mining ore veins, automating with factory bots, salvaging
-buried wrecks for augments, and managing energy so you don't brown out in
-the dark. Rendered in a Flipper-Zero-style amber line-art aesthetic.
+> Fly out from the last powered station. Bring someone home through a tunnel only you could have made.
 
-**Current build: b31** (branch `claude/game-loop-improvements-1ia5ja`;
-b30 and earlier shipped to `claude/eloquent-noether-S7BSg`). Cache-bust
-query strings on every asset (`?v=bNN`) and a service worker keep the
-live PWA up to date.
+## Play the current build
 
-## Geometry (settled in b31): rim-start, dig INWARD
+Serve the repository root with any local static HTTP server and open [the game](index.html). The normal launch starts an outward world. Settings switches between that world and the old rim campaign, each with its own save. The original campaign is also available with `?rim=1`. Use `?practice=1` for a disposable cutting room and `?dev=1` for the older tuning lab.
 
-You start at a base on the **crust** (rim, ~0.86 R) and dig **inward**;
-"depth" = closeness to the planet's heart (0 at the rim, 1 at the
-center). Richer veins, crystal, catalyst, obsidian, and the darkness all
-scale with depth, and the endgame expedition destination (the center)
-is now an actual *destination*. This resolved a contradiction in the
-earlier plan (zones named "Crust outer / Mantle inner" while the player
-started at the center). Floodlight/depth-haze ramp with depth; save
-format bumped to v3 (v2 center-start saves are not migrated).
+For an offline copy, run `node tools/standalone.cjs` from the repository root. Open the generated `build/CORE-First-Rescue-b40.html` in a browser. The [builder](tools/standalone.cjs) embeds the game and its assets. The file and the hosted game use separate browser storage. Keep using the same address and profile to resume a hosted run.
 
-## The chosen design direction (genre pivot, settled in conversation)
+1. Hold **W** to fly, steer with **A/D**, use **E** to interact and **M** for the map. With a pointer, drag a little to turn and cut, drag farther to fly and tap a target to interact. The beam fires on contact.
+2. Return with 18 minerals for Laser Power I. Tug 09 gives a last sighting southeast or southwest of home. You can search that sector first or select Crystal on MAP and stock up.
+3. Within 340u of 04, listen for two short notes and one long one. Watch the pulses if muted. The first reception logs 04 on MAP. At 135u the pilot hears directly from the trapped ship. Bank your mined cargo at BASE.
+4. Build the Shipyard for 120 minerals under Structures. Install the Plasma Drill for 240 minerals and 8 crystals. Energy Capacity I costs 32 minerals and gives 75 extra charge for detours. Bore through the glass and fly within 25u to link.
+5. Lead 04 back to the home ring. Once both ships dock, 04 opens the longer-range wreck search.
+6. For the optional follow-up, listen for a second distress call within 480u of a wreck. Salvage the hull and build a Factory in either order to power a permanent charging stop.
 
-CORE is becoming a **crafting-based exploration game** in the lineage of
-**SteamWorld Dig** and **Terraria's loop**. The verbs are leave → explore
-→ gather → upgrade → repeat, but the *thing that makes it work* is:
+Tap the resource symbols to compare the ship and base inventories. At home, the two rows count the transfer in opposite directions. Your funds are spendable on arrival. For manual guidance choose Home on MAP. Automatic heading and travel time come with the 24-mineral Home Navigator in the Ship tab.
 
-- **Tiered progression that gates places, not just numbers.** Upgrading
-  unlocks *new terrain you can mine*, not just bigger payouts. This is
-  the single most important design rule.
-- **A base you genuinely build and return to.** Crafting bench, vault,
-  placed structures. Going home pays off in *building something*, not
-  just clicking +1.
-- **Layered concentric biome zones**, each with distinct palette, ore
-  mix, hazard, and at least one climactic moment that gates the next.
-- **Climaxes without combat (mostly).** Lead with crisis events
-  (escape-the-collapse), environmental boss-puzzles (mine the giant
-  thing correctly), and discovery moments (named landmarks, lore logs).
-  One mid-game **catastrophe** event splits the game into halves.
-  Endgame is a single authored expedition to the planet's core.
+**Optional Cruise Drive.** Buy it once under BASE → Ship for 80 minerals and no crystals, before or after rescuing 04. Hold straight in a clear tunnel for up to 1.8× flight speed. Turn or release to slow down.
 
-What CORE is **not** becoming: a roguelite (the world persists), an idle
-game (offline approximations should be cut, not grown), a survival-
-crafting game (scope explosion), or multiplayer (tech mismatch). The
-**Ascend** prestige loop is the wrong instinct for this genre and is
-already descoped.
+**Scope.** The first rescue works end to end. Five [distinct wall treatments](docs/CORE_DESIGN_PROMPT.md#reading-the-disc) now follow the existing rock formations. The curved boundary marks the edge at 4,000u. Surveyed terrain keeps its regional colour. Unexplored space on Whole Disc stays black. Beyond the original 2,600u there are new gallery pockets, a second fault, freight corridors and 16 more wrecks. The later rescue jobs, heat and current mechanics, carrier escorts and the final tow are proposed work. The first test is whether players find 04 by listening and then reuse their tunnels.
 
-## Current state — what's already built
+**Returning pilots.** Open the same address and browser profile to expand an existing central save. If you brought 04 home in b39, you keep the Cruise Drive you earned. New rescues leave the drive as a separate purchase. A powered b38 relay converts to a known position for 04. Prior purchases and balances stay intact. The old mast, its recharge field and its reward are retired. The older rim campaign keeps its original size. Older builds cannot resume a converted central save.
 
-These systems exist and are working as of b31. Most of them want to be
-**repurposed**, not rebuilt, for the new direction.
+**Try the ricochet.** In practice (`?practice=1`), fly straight into the mine until the violet glass reflects the cutter. Turn slightly to cut the side walls. In the campaign, fitting the Plasma Drill lets the beam penetrate the glass instead.
 
-New in b31 (the loop-structure pass):
+## Next playable change
 
-| System | State |
+The [upgrade and station review](docs/BASE_AND_PROGRESSION.md) proposes a new order for the next experiments. [Try the dock study](docs/dock-study.html) to spend a sample haul and repair a charging stop. The study is separate from b40.
+
+First test free equipment refits and power previews, and remove the ineffective Bot Drills offer. Then test one combined yard and drill purchase. Use **06 · Read a seam** to put a paying seam in reach of the reflected beam at 04’s shell. Can a pilot fund the last part of the project while scouting? Prototype the linked crystal fracture separately. Use **07 · The connecting cut** to give both routes a shared shortcut.
+
+Keep the radius fixed. The first longer expedition should make a freight tunnel worth reopening to bring a wider carrier home and restore a power stop. Later, the Thermal Fault should reward a permanent bypass and the Outer Workings should give the player a reason to reach the rim and bring 09 home.
+
+## Product decisions
+
+| Keep | Why it matters | Change course if |
+|---|---|---|
+| Central BASE and a 4,000-unit radius | Every direction can lead somewhere. The inner 650 units contain about 2.64% of the surface. | Players repeatedly lose the dock. Improve the chart and heading cues before testing a different layout. |
+| One thumb or one hand, automatic contact cutting | Turning in a tight corner is the skill. New machines change what that familiar input achieves. | People overshoot or struggle to stop. Tune thrust response in practice before adding controls. |
+| Terrain and ore vary by seed, critical sites have placement rules | Curiosity pays even when two people find different passages. | A required job can become inaccessible. Fix the generator and add a failing seed to the suite. |
+| Offer Cruise Drive separately from the rescue. | Pilots can invest in faster trips when they have a clear route worth reusing. | If buying it first delays the drill, check that pilots saw the cost and understood the trade-off. |
+| A free first expedition and a proposed one-time premium game | The free trip has a complete outcome. The commercial decision follows evidence of replay and demand. | Players love the short version and decline the longer one. Keep the demo satisfying on its own. |
+
+## Milestones and playable slices
+
+A slice ends with a playable decision, a lasting result and a way to tell whether it worked. Durations below are active play targets, including earlier chapters where stated. They are not production schedules. Each milestone ends with an explicit decision to continue, repeat or cut.
+
+### M0 · Working centre-out prototype · b40
+
+| Slice | What can be played now | Evidence and next check |
+|---|---|---|
+| 01 · The dock | Centre launch, marked seam, deposit fan, instant bank and first upgrade. One-thumb turning and automatic cutting. | [Opening fixtures](tests/opening.test.cjs) cover the historical route. [Current expeditions](tests/expedition.test.cjs) begin from zero. Watch whether new players turn back on purpose. |
+| 02 · Two leads | Search 09’s last known sector or pin the rich crystal deposit. The map reveals visited tunnels and bearings. | [Terrain](tests/outward-world.test.cjs) and [map tests](tests/chart.test.cjs). Watch whether pilots notice the choice without seeing an exact rescue pin. |
+| 03 · A light in the dark | 04 broadcasts from behind the glass. Closer approaches produce faster calls, then a short message. | [Mission tests](tests/expedition.test.cjs). Leave range, reload, return with audio muted and check the same ship can be found. |
+| 04 · First Rescue | Breach the chamber and bring 04 home. A tow leaves 04 waiting. 04 extends wreck detection to 480u. Power a salvaged charger with a Factory. | [Cruise tests](tests/cruise.test.cjs) cover 30, 60 and 120 Hz. On a 750u straight return at 60 Hz, fitting Cruise Drive cut time from 15.87s to 9.10s, about 43%. Check whether buyers notice it. |
+
+**Build decision.** Invite a small playtest. Use b40 as the baseline. Check [region lighting and low power](tests/regions.test.cjs) alongside the flight tests. Record the first point of confusion before adding more instructions.
+
+**Upgrade priorities.** The build suggests the next fitting and warns when a purchase would spend a fully funded drill budget. The first test should compare pilots who search first with those who buy equipment first. Record whether they understand that the 360 minerals and 8 crystals cover the yard and drill together. If optional spending stalls the rescue, prioritise the recovery job in slice 09. Before adding more sensors, show their continuous power cost and test a way to switch them off.
+
+### M1 · Make the fork memorable · next sprint
+
+| Slice | Deliverable | Acceptance test |
+|---|---|---|
+| 05 · Arrival | A skippable whole-disc arrival, 09 towing the player, a missing cable and a cut to the same orientation. A still composition works with reduced motion. | A first input starts steering immediately. Returning players skip the sequence. A new pilot can point home and say why 09 left. |
+| 06 · Read a seam | Give crystal necks a distinctive silhouette and sound. Add a short linked fracture across up to three connected cells. Show the first haul's value before docking. | Test matched footage with effects on and off. Players distinguish air, rock, crystal and sealed glass on a muted phone. Every broken cell pays once. |
+| 07 · The connecting cut | Give both branches an inner mouth, a visible clue to the other side and a new optional cross-cut. Give 04's room a distinctive fault line. | Some players choose each first destination. At least half of eight uncoached players reuse or connect a route and can say what the cut saved. |
+| 08 · The way back | Extend the optional Home Navigator to compare all known power stops. Add replayable radio calls. | Players navigate home from a manual map selection or a fitted return bearing. After a mid-turn reload, guidance leads to verified power or reports uncertainty. |
+
+**Build decision.** Run 6–10 observed sessions with a fresh group. If everyone flies down one marker line, change the choice at the fork. If people want to leave BASE again, keep the map size and advance to resilience.
+
+### M2 · Public demo · target about 15 active minutes
+
+| Slice | Deliverable | Acceptance test |
+|---|---|---|
+| 09 · Recoverable economy | Reserve accessible replacement crystal and a one-use recovery job for a material shortfall. Show stock at BASE, installed equipment, exact shortages and a route to the missing material. | Spend early on a Factory, lose a load, deplete the marked seam, resume and still complete without bots. Check repeat claims. |
+| 10 · A reliable companion | Give 04 visible slack, a distinct waiting state, a clear docking catch and a second cable. Validate each opening across real mined terrain and interruption cases. | No crossing an intact seal. Interrupt a write at first reception, breach, link and dock. Resume with one 04, the correct search range and any purchased drive. |
+| 11 · Device and discovery pass | Large text, independent audio controls, touch and keyboard focus, portrait and landscape, offline readiness and an optional feedback entry. | On every supported launch device complete one fresh route and one resume in airplane mode. No clipped controls, lost worlds or blocking regressions. |
+
+**Build decision.** Release privately to a wider cohort, repair failures, then publish the free browser edition only after the checks below. The first rescue ends at 09's request. Keep the outpost as an optional lead into further exploration.
+
+### M3 · Paid proof chapter · 30–45 minutes total
+
+| Slice | Playable change | Proof |
+|---|---|---|
+| 12 · Dark Gallery | 04 reads a pair of reflectors back in a previously surveyed tunnel. A Floodlight reveals a siding and an alternate entrance. | Players revisit an old cut because its meaning changed. The lamp solves a navigation problem that extra battery alone cannot solve. |
+| 13 · Wide load | Lead a service carrier through the gallery. Widen one elbow or take the longer freight route. Restore a powered bay. | Aim for 7 of 10 uncoached starters arriving within 45 active minutes. Observe both solutions. The carrier must actually clear the chosen tunnel. |
+
+**Production decision.** Count art, design, code, sound and device-test days for these two encounters. Estimate a low and a high cost for the remaining work. Choose the lead platform, save-transfer policy, audience, support owner and one-time price before committing to the campaign.
+
+### M4 · Campaign alpha · 3–5 hours total
+
+| Slice | Player decision | Persistent result and proof |
+|---|---|---|
+| 14 · The Junction | Pick an end of a severed power line. Cross the rich exposed shoulder or dig around it. Recover the shield plans. | The circuit closes in either order. A new refuge makes the first thermal crossing affordable. |
+| 15 · Thermal Fault | Read a vent cycle. Cross with the shield or take shelter and open a bypass. Divert a jet into a basin. | The cooled route stays cool. A later escort can traverse it without synchronising to the cycle. |
+| 16 · Outer Workings | Use the repaired service cradle to fit a stabiliser. Hold a drifting coupling, find 09, cut a turning pocket and test the return. | Ship and tug can detach, resume and rehearse the first bend. The berth projects clearance before departure. |
+| 17 · The Last Tow | Choose a prepared route or widen a weak point. Bring the ship that saved you back to the centre. | Test a quiet homecoming against restored traffic on the same player-made tunnels. Continue exploring after credits. |
+
+**Alpha decision.** Complete all [twelve encounters](docs/GAME_DESIGN.md#six-expeditions-and-twelve-encounters) from a clean world and a demo import with no helpers. Make every interrupted escort recoverable. Cut a repetitive errand before cutting route choices. Freeze content and the save format once the last tow works.
+
+## How to decide what to change
+
+Watch before explaining. Record build, device, input, seed and prior experience with permission. Count everyone who starts, including people who stop. Mark first movement, useful cut, docking, purchase, branch choice, first reception, first obstacle, drill, link and homecoming. Separate active play from map or menu time. Do not collect identifying data by default.
+
+| Observation | First change to try |
 |---|---|
-| Rim base + dig-inward geometry | Done — base/start pocket at 0.86 R |
-| Depth-graded ore (veins/crystal/catalyst denser + better-paying deeper) | Done — `world.depthOre`; vein mask baked at gen |
-| **Gear gate: obsidian + Plasma Drill augment** (Crawl #2) | Done — deep noise patches + sealed shells around deep wrecks; laser bounces off, drill carves it; Phase Drive can't pass it |
-| Deposit at BASE only (factories/beacons recharge but take no ore) | Done |
-| Emergency tow (browned out + no recharge source: tap ship/E, −50% cargo) | Done — first real stake on energy |
-| Range readout (`⌁ Ns charge · Ms to base`, red when the margin is thin) | Done — expedition planning |
-| Wreck salvage scales with depth (0.6×–2.2×) | Done |
-| Ascend + offline income + 90%-carve "win" | **Cut** (Crawl #10) |
-| Trip clock (time-away-per-trip in the dev FPS readout) | Done — instrument before tuning Crawl #9 |
+| Players hold thrust past the first seam | Make the first paying break and affordable return more legible. |
+| They open the shop but leave without buying | Put the next earned fitting in focus and test the exact shortfall beside its price. |
+| Everyone takes the same second trip | Improve the quiet branch's promise, then swap the bearings on the same seed. |
+| They run dry before bringing 04 home | Check the actual tunnel, turns and passive equipment draw. Test whether the optional battery suggestion arrives before the pilot leaves home. |
+| They have no reason to revisit a tunnel | Move the next discovery to the other end of that route. |
+| They forget who was rescued | Give the returning ship a clear movement, sound and occupied berth. Ask which ship still needs help. |
 
-| System | State | Repurpose for the new direction |
+**Initial demo targets.** Observe at least ten fresh starts on each primary control scheme. Aim for 8/10 buying Laser Power without coaching, 7/10 explaining the fork, 6/10 bringing 04 home in a sitting and no repeated save failure or unavoidable tow. Track the median and spread of active times. Short, satisfying runs count. These are proposed decision rules.
+
+## Demo release checklist
+
+- [ ] **Route and economy.** Sample both orders at 30, 60 and 120 Hz, door approaches from eight headings, optional spends, one lost load, interrupted escorts, an empty crystal reserve and a no-helper finish. Record failing seeds permanently.
+- [ ] **Devices.** Desktop Chrome and Firefox, iPhone Safari and installed mode, Android Chrome and installed mode. Include a small portrait phone, landscape, rotation, a cutout, focus loss, reduced motion, larger text, muted play and a background interruption.
+- [ ] **Saves.** Verify generators 31, 32 and 35 in their own slots, damaged storage, backup recovery, old clients, open breaches and incomplete writes. Preserve a rollback build that can read the new saves.
+- [ ] **Performance.** Target control within three seconds on a warm start and 95% of frames within 33 ms over 15 minutes on the slowest supported phone, including swarms, particles, saves, the map and a long flight.
+- [ ] **Release.** Stamp [HTML](index.html), [configuration](js/config.js) and [worker](sw.js) together. Install the new shell over the previous one and reopen offline. Check the stable HTTPS address, icons, credits, rights, support path, local-save notice and optional feedback consent.
+
+Run `node --test tests/*.test.cjs` with Node 24. Use [the playtest sheet](docs/PLAYTEST.md) to record the human checks. Automated flight is a repeatable test of feasibility. Treat comprehension, pleasure and accessibility as open questions until seen in use.
+
+## From free demo to paid game
+
+Prepare a 15-second cut of a seam breaking, a glass deflection, a returning signal and two ships arriving. Show footage from the shipping version. Publish the controls, intended length, storage limits and opt-in channel. Recruit beyond the immediate development circle. Triage after 24 hours, 72 hours and one week.
+
+At two weeks, review reach, completion, deliberate route reuse, repeat sessions and requests to continue. Seek at least 30 independent completions and 10 of those players explicitly requesting the next expedition before funding M3. Record the denominator and distinguish invitations from organic discovery. Validate willingness to pay separately with a priced offer. Estimate break-even purchases from remaining production, distribution and support cost divided by net receipts per copy. Include platform fees, refunds and taxes in sensitivity checks.
+
+### Paid production and launch
+
+| Milestone | Work | Exit decision |
 |---|---|---|
-| Destructible density field + marching-squares contours | Stable, perf-tuned | Spine of the whole game. Keep as-is. |
-| Player ship + laser (forward/auto-target/twin/burst beams) | Working | Keep. Augments stack/synergize via the laser mod system. |
-| Energy + brownout (50% speed, augments dark, screen flicker) | Working | Keep — already provides soft pressure. |
-| Factory bots with cute "fly→standoff→fire/rotate volley→relocate" rhythm | Working | Bots become *helpers*, not the primary income engine. |
-| Augment tree (Shipyard) with regular + salvaged-from-wreck specials | Working | Becomes the gear-gate tree. Augments should *unlock places*. |
-| Wrecks with beacon pulses + salvage flow | Working; deep ones now obsidian-sealed, rewards scale with depth | Becomes the "dungeon" system. Each wreck wants a lore log. |
-| Built structures: Factory, Shipyard, plus 4 dev try-it (Beacon Tower, Refinery, Ore Depot, Scanner Array) | Working | The 4 try-it structures should be promoted to default builds during Crawl. They're the seed of base building. |
-| Vein Scanner (built-in weak scope + 3-level augment, fading reveal) | Working | Keep. Pairs naturally with biome reveal. |
-| Floodlight augment (auto-lights deep-zone darkness) | Working | Keep — perfect for the depth-based zones plan. |
-| Biome dev toggle (caverns/dense/rich/barren/catalystRush) re-rolls world | **Replace** | Should become *concentric zones in one world*, not toggle-replaced. |
-| Ship Class scaling (Class I–V) | Descoped to dev slider | Keep parked. The new genre doesn't need it. |
-| Ascend / prestige | **Cut in b31** | — |
-| Idle / offline income approximation | **Cut in b31** | — |
-| PWA (manifest, icons, service worker, offline play) | Working | Keep — mobile-first is the whole point. |
-| Dev menu: gameplay sliders, biome picker, cheats, "Unlock All Augments" | Working | Keep. Add new dev toggles as Walk/Run features arrive. |
+| M5 · Beta | Run the entire campaign with new and returning pilots. Stress late saves, detours, emergency tows and maximum equipment. Verify accessibility, platform transfer and the performance floor. | Clear crashes, data loss, purchase errors, inaccessible controls and blocked jobs. Re-test on affected saves. |
+| M6 · Release candidate | Freeze a build. Finish store media, pricing, credits, privacy, ratings and installation guidance. Rehearse purchase, restore, offline launch, import, update and rollback. | Approve the exact tested binary and compatible fallback. Assign a support contact, issue triage and patch owner. |
+| M7 · Launch and first month | Stage distribution when supported. Verify the delivered build, payment and save continuity. Review reports after 24 hours, 72 hours, a week and a month. | Stop expansion on a broken purchase, lost world, repeatable freeze or blocked rescue. Preserve the save, fix and add a regression. Review refunds, completion and support load before another platform. |
 
-## Climax design (settled in conversation)
+**Ownership.** The design lead owns field observation and tuning. Engineering owns fixtures, save compatibility and performance. The release owner owns the candidate, support route and rollback. One person can cover all three. Record each milestone decision with evidence and what was cut.
 
-The game needs *peaks*. They don't have to be combat. Use this mix:
+## Scope and design backlog
 
-| Position in arc | Type | Example |
-|---|---|---|
-| Early (~30 min in) | **Discovery** | First salvaged wreck has a lore log fragment |
-| Per zone (each tier) | **Environmental boss-puzzle** OR **crisis event** | "Heart Vein" you mine in sequence; or wreck destabilizes, 30s to extract |
-| Per-zone bonus | **Gauntlet** | A sealed deep-run shaft that closes behind you |
-| Mid game | **Catastrophe** (one-time, transforms world) | The Awakening: new ore appears, deeper layers open |
-| Endgame | **Discovery + boss-puzzle** | The First Ship — authored expedition to the planet's center |
-
-Combat with HP/enemies is *optional* and should not be built before
-Crawl + Walk are proven fun. Try the no-combat climax shapes first.
-
-## The plan (Crawl / Walk / Run)
-
-Each row tagged with **size** (S/M/L) and **what it validates** (the
-question this feature is the answer to). Earlier rows unblock later rows;
-do them in order within a phase.
-
-### Crawl — the minimum viable pivot (~10 features)
-
-Goal: prove the genre pivot is *fun*. ~2 weeks of work. If Crawl doesn't
-feel right, you've learned cheaply.
-
-| # | Feature | Size | Touches | Validates |
-|---|---|---|---|---|
-| 2 | ~~**One gear gate** — obsidian + Plasma Drill~~ | — | **DONE b31** (sealed shells around deep wrecks + deep patches) | **Unlocks open places, not stats** |
-| 10 | ~~**Cut Ascend + idle leftovers**~~ | — | **DONE b31** | No two games inside one |
-| — | ~~Depth-graded ore + rim-start geometry~~ (foundation for #1) | — | **DONE b31** | Exploration has a direction |
-| — | ~~Emergency tow (brownout stake) + range readout + trip clock~~ | — | **DONE b31** | Expeditions have risk & planning |
-| 1 | **Two real biome zones** — concentric depth bands with distinct palette + hazard (Crust outer → deeper bands), layered on the b31 depth gradient | M | world.js, config, camera | Tiers gate *places* |
-| 9 | **Adjust economy for expeditions** — tune against the trip clock (target ~3–5 min round trips); slower upgrade pace, tighter cargo | S | config, economy | The loop has rhythm |
-| 3 | **Crafting bench at base** — raw ore → bars → upgrade components | M | new UI panel, economy | Going home pays off in *building* |
-| 4 | **Storage vault at base** — banked resources shown as a visible hoard | S | UI panel | The base feels like *mine* |
-| 5 | **Cargo as tiered slots** — per-resource holds (deferred from b31: needs the #9 economy pass first; b31 keeps one pool) | M | entities.js, UI | Every trip has a story |
-| 6 | **One climax: wreck crisis event** — salvaging destabilizes wreck, 30s to extract | M | game.js, particles | Climaxes without combat work |
-| 7 | **Map / minimap panel** — overview of core with zones, base, scanned veins | M | new UI, camera | I know where I am |
-| 8 | **Audio: 8 essential SFX** — laser, ore-pop, deposit chime, brownout, beacon, salvage, craft, etc. | M | new audio system | The game has presence |
-
-### Walk — the real game (~14 features)
-
-Goal: complete game with real progression, climaxes, and meta. ~6 weeks.
-
-| # | Feature | Size | Touches | Validates |
-|---|---|---|---|---|
-| 11 | **Third + fourth biome zones** — Deep + Core, each distinct | M | world.js, config | Tiers aren't just "numbers go up" |
-| 12 | **3–4 more gear gates** | M | world.js, economy | Every upgrade has a destination |
-| 13 | **Crafting tree** — bars → components → augments, multi-step | L | economy, UI | The base is a system |
-| 14 | **Salvage upgrade tree** — wreck rewards branch | M | game.js, economy | Wrecks are dungeons |
-| 15 | **Environmental boss-puzzle per zone** | L | world.js, new puzzle entity | Climaxes can be smart, not violent |
-| 16 | **Wreck logs** — paragraph of lore in a Codex panel | S | data, UI panel | There's a story here |
-| 17 | **Codex at base** — wrecks found, landmarks named, biomes mapped | M | UI, save | Persistent meta-progression |
-| 18 | **3 named landmarks per world** | S | world gen, data | This world is mine |
-| 19 | **Base building (light)** — drop structures anywhere, snap-to-grid | L | entities, UI, save | My base is a place I made |
-| 20 | **Soft threats** — cave-ins, energy parasites | M | world.js, entities | The world has stakes |
-| 21 | **Daily seed** — one shared world per day, optional | S | game.js | I'll come back tomorrow |
-| 22 | **Augment slots + loadouts** — cap to 4 + 1 special, save presets | M | economy, UI, save | What I bring matters |
-| 23 | **QoL pass** — waypoints, energy budget readout, segmented cargo bar | M | UI | Everything legible |
-| 24 | **More music** — ambient drone per biome, intensifies on climax | M | audio | Each place has a voice |
-
-### Run — the polish layer (~14 features)
-
-Goal: turn a real game into a *good* one. Don't start until Walk is fun.
-
-| # | Feature | Size | Touches | Validates |
-|---|---|---|---|---|
-| 25 | **Catastrophe event** — clearing 50% of core triggers "Awakening" | L | world.js, save, balance | Game has a before and after |
-| 26 | **Endgame expedition: The First Ship** | L | new content, scripting | An ending I'll remember |
-| 27 | **Sub-biomes within zones** — crystal caves, magma rivers | M ea. | world.js | Fresh things to find for hours |
-| 28 | **Hostile fauna (optional)** — start with one creature | L | new combat system | Should combat exist at all? |
-| 29 | **Bot specializations** — Scout / Hauler / Miner | M | entities, economy | Factories evolve |
-| 30 | **Bot personalities + names** | S | entities | I have favorites |
-| 31 | **Run objectives** — 3 procedural goals per session | M | UI, game.js | Always know what to do next |
-| 32 | **Cosmetic palette swaps** (e.g. unlock cyan retro) | M | styles, save | Look what I unlocked |
-| 33 | **Haptics + camera kick** | S | input, render | The game feels like a tool |
-| 34 | **Achievements / discovery log** | M | UI, save | Always one more thing |
-| 35 | **Procedurally-named ships/wrecks/bots** | S | data | Everything has a story |
-| 36 | **Difficulty options** — Easy / Standard / Brutal | M | config, economy | Right intensity for me |
-| 37 | **Visual polish pass** — particle work, transitions, cinematics | L | render | This game looks alive |
-| 38 | **New Game+ / replay value** | L | save, game.js | Still playing months later |
-
-## Where to start
-
-Crawl #2 (gear gate), #10 (cuts), and the geometry/gradient foundation
-shipped in b31. **Next up: playtest the b31 loop**, then Crawl #1 (zones
-as depth bands with palettes/hazards) and #9 (economy tune using the
-trip clock — turn on Show FPS in Settings → Visual to see per-trip
-times). After that, #3/#4 (bench + vault) make returning home pay off
-in building.
-
-Suggested next session prompt for a fresh agent:
-
-> Read ROADMAP.md. b31 landed the rim-start geometry, depth gradient,
-> and the obsidian/Plasma Drill gate. We're doing Crawl #1: turn the
-> depth gradient into two named depth bands ("Crust", "Mantle") with
-> distinct palettes and one hazard in the deeper band. Then retune the
-> economy (#9) against the trip clock.
-
-## Working notes for a new agent
-
-- **Branch:** `claude/game-loop-improvements-1ia5ja` (b31+); earlier
-  builds live on `claude/eloquent-noether-S7BSg`. Commit and push every
-  verified feature with a build-stamp bump (`G.BUILD`, `sw.js` cache
-  name, asset `?v=bNN`). Hard-refresh the live PWA to pick up changes.
-- **Testing:** Playwright at `/opt/node22/lib/node_modules/playwright`,
-  local server `python3 -m http.server 8123`. Headless tests in `/tmp/`
-  have been the working pattern.
-- **Game instance:** `window.G.game` is the live game; `window.G.CFG` is
-  config, `window.G.DEV` is dev toggles, `window.G.Economy` is the
-  upgrade/augment system.
-- **Single source of truth** for tuning is `js/config.js`. Don't sprinkle
-  magic numbers across the engine.
-- **Don't auto-push** any GitHub PR/issue changes without asking, but
-  committing+pushing to the working branch is the established norm.
+Prioritise the first homecoming, a useful chart and credible routes. Keep base raids, multiplayer, an endless world, combat bosses, procedural dialogue, daily rewards, prestige resets, cloud accounts and paid currency outside the launch plan. Reconsider chunked terrain only after measuring a genuine storage or travel limit. Quiet stretches, a familiar landmark and one unforgettable return are worth more than another layer of upgrades.

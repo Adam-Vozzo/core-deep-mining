@@ -5,6 +5,7 @@
   const U = G.util;
 
   function Input() {
+    this.mode = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "touch" : "keyboard";
     this.keyTurn = 0;
     this.keyThrust = 0;
     this.interactEdge = false;
@@ -18,16 +19,34 @@
     this._touch = null; // active joystick touch/pointer
     this._pending = null; // candidate tap pointer
     this.canvas = null;
-    this.deadzone = 12;
-    this.maxRadius = 82;
+    this.deadzone = G.CFG.flight.deadZone;
+    this.maxRadius = G.CFG.flight.maxDrag;
+    this.aiming = false;
   }
 
   Input.prototype.attach = function (canvas) {
     this.canvas = canvas;
     const self = this;
+    window.addEventListener("blur", () => self.reset());
+    window.addEventListener("pointerdown", (event) => {
+      self.mode = event.pointerType === "mouse" ? "mouse" : "touch";
+      G.Audio?.unlock();
+    }, { passive: true });
+    window.addEventListener("touchend", () => G.Audio?.unlock(), { passive: true });
 
     window.addEventListener("keydown", function (e) {
       const k = e.key.toLowerCase();
+      if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        self.mode = "keyboard";
+        G.Audio?.unlock();
+      }
+      if (e.repeat && (k === "enter" || k === "e")) return;
+      if (G.Chart?.open) return;
+      if (G.UI.open) {
+        if (k === "escape" || k === "e") G.UI.close();
+        return;
+      }
+      if (k === "enter" && e.target.tagName === "BUTTON") return;
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
       self._keys[k] = true;
       if (k === "e" || k === "enter") self.interactEdge = true;
@@ -47,6 +66,7 @@
     // Touch
     canvas.addEventListener("touchstart", function (e) {
       e.preventDefault();
+      self.mode = "touch";
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
         const r = canvas.getBoundingClientRect();
@@ -69,10 +89,11 @@
       }
     };
     canvas.addEventListener("touchend", endTouch, { passive: false });
-    canvas.addEventListener("touchcancel", endTouch, { passive: false });
+    canvas.addEventListener("touchcancel", () => self.reset(), { passive: false });
 
     // Mouse (desktop / headless testing)
     canvas.addEventListener("mousedown", function (e) {
+      self.mode = "mouse";
       const p = pos(e);
       self._begin("mouse", p.x, p.y, p.w, p.h);
     });
@@ -88,6 +109,15 @@
     });
   };
 
+  Input.prototype.reset = function () {
+    this._keys = {};
+    this._syncKeys();
+    this._touch = this._cand = this._pending = null;
+    this.joyActive = this.interactEdge = this.aiming = false;
+    this.joyMag = 0;
+    this._taps.length = 0;
+  };
+
   Input.prototype._syncKeys = function () {
     const k = this._keys;
     this.keyTurn = (k["arrowright"] || k["d"] ? 1 : 0) - (k["arrowleft"] || k["a"] ? 1 : 0);
@@ -95,15 +125,11 @@
   };
 
   Input.prototype._begin = function (id, x, y, w, h) {
-    const movementZone = true; // drag anywhere to steer; quick taps still interact
-    const cand = { id, x0: x, y0: y, x, y, t0: U.now(), moved: false, isJoy: false, movementZone };
-    if (movementZone) {
-      this._touch = id;
-      this.joyBase = { x, y };
-      this.joyKnob = { x, y };
-      this._cand = cand;
-    }
-    this._pending = cand; // every pointer is a tap candidate until it moves
+    if (this._touch !== null) return;
+    this._touch = id;
+    this.joyBase = { x, y };
+    this.joyKnob = { x, y };
+    this._pending = this._cand = { id, x0: x, y0: y, x, y, t0: U.now(), moved: false };
   };
 
   Input.prototype._move = function (id, x, y) {
@@ -117,14 +143,19 @@
       let dx = x - c.x0,
         dy = y - c.y0;
       const len = Math.hypot(dx, dy);
-      if (len > this.deadzone) c.isJoy = true;
-      if (c.isJoy) {
+      if (len > this.deadzone) {
         const r = Math.min(len, this.maxRadius);
         const ang = Math.atan2(dy, dx);
+        // One continuous gesture. A small drag pivots the cutter without thrust.
+        const { aimBand, bandSlop } = G.CFG.flight;
+        this.aiming = r <= aimBand + (this.aiming ? bandSlop : 0);
         this.joyActive = true;
         this.joyDir = ang;
-        this.joyMag = r / this.maxRadius;
+        this.joyMag = this.aiming ? 0 : (r - aimBand) / (this.maxRadius - aimBand);
         this.joyKnob = { x: c.x0 + Math.cos(ang) * r, y: c.y0 + Math.sin(ang) * r };
+      } else {
+        this.aiming = this.joyActive = false;
+        this.joyMag = 0;
       }
     }
   };
@@ -138,7 +169,7 @@
     if (this._touch === id) {
       this._touch = null;
       this._cand = null;
-      this.joyActive = false;
+      this.aiming = this.joyActive = false;
       this.joyMag = 0;
     }
   };

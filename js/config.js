@@ -2,17 +2,23 @@
 (function (G) {
   "use strict";
 
+  // Keep experiments, including world rerolls, out of the player's save slot.
+  const query = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+  G.practice = query.get("practice") === "1";
+  G.devMode = !G.practice && query.get("dev") === "1";
+  // Each layout owns its own save and recovery copy. Rim worlds never change coordinates.
+  G.outward = !G.practice && !G.devMode && query.get("rim") !== "1";
+
   G.CFG = {
     // ----- palette (Flipper Zero amber/orange) -----
     // Default: open/flyable space is lighter, solid rock is darker.
     COL: {
       bg: "#0e0a05",
       bgCenter: "#191107",
-      rock: "#2a1809", // terrain interior: dark brown/orange (not black)
+      rock: "#130904",
       bgAlt: "#241608", // inverted scheme (dev toggle): light space
       bgCenterAlt: "#311e0c",
       rockAlt: "#090603", // inverted scheme: dark rock
-      vignette: "rgba(2,1,0,0.6)",
       dim: "#7a4a1e",
       line: "#d2701f",
       bright: "#ff9a36",
@@ -41,17 +47,17 @@
       minInternalW: 200,
       maxInternalW: 900,
       glow: true,
+      fogOpacity: 0.05,
       grid: { world: 44, alpha: 0.055 }, // world-anchored line grid (base spacing in world units)
       sweep: { period: 9, alpha: 0.07, band: 0.42 }, // slow top->bottom light sweep
-      vignette: 0.5,
     },
 
     // ----- world (the planet core: a disc of rock) -----
-    // GEOMETRY (settled): you start at the RIM and dig INWARD. "depth" = how
-    // close to the planet's center you are (0 at the crust, 1 at the heart).
-    // Richer ore, crystal, and catalyst all live deeper — distance is reward.
+    // Generator 35 starts at the core. Generators 31/32 use the original rim
+    // and inward gradient. Both use a 0 to 1 progression value for rewards.
     world: {
-      radius: 2600, // world units (2x the original core)
+      radius: 2600, // original disc, retained for rim worlds and progression
+      outwardRadius: 4000, // keep the same 8u lattice through the expansion
       cell: 8,
       threshold: 0.5,
       octaves: 4,
@@ -68,6 +74,7 @@
       mineralValue: 8, // payout multiplier for rich mineral veins (rarer but richer)
       veinRichCut: 0.58, // richness at/above this = a paying mineral vein (mid-depth anchor)
       startPocket: 68,
+      starter: { distance: 260, halfWidth: 4, rows: 3, density: 0.92, richness: 0.7 },
       maxRenderCells: 160,
       baseDepth: 0.86, // base sits at this fraction of the radius, near the crust
       // Depth gradient: each vein cut is biased +rim at the crust and -deep at
@@ -107,7 +114,7 @@
       rechargerFrac: 0.12, // Recharger augment: passive recharge = this * energyRecharge (away from base)
       depletedSpeed: 0.5, // movement multiplier while browned-out (slowed 50%)
       brownoutRecover: 0.15, // exit brownout once energy climbs back to this fraction of max
-      energyLow: 0.1, // <=10% -> bar pulses red
+      energyLow: 0.1, // <=10% -> steady coral gauge
       cargo0: 300, // carrying capacity at influence 1 (scales with sqrtI)
       // Emergency tow: browned-out far from home, you can call a tow back to
       // base — it jettisons a fraction of your cargo and leaves a partial charge.
@@ -145,7 +152,11 @@
     },
 
     // ----- camera -----
-    camera: { baseScale: 0.75, follow: 6.5, lead: 0.18 }, // baseScale = game-px per world unit at Ship Class I
+    camera: {
+      follow: 6.5, lead: 0.18, closeMin: 1.02, closeMax: 1.62,
+    },
+    flight: { deadZone: 12, aimBand: 24, bandSlop: 3, maxDrag: 82, trailSeconds: 0.88 },
+    haul: { limit: 420, smallSeconds: 0.55, largeSeconds: 3.4 },
 
     // ----- influence / scale -----
     influence: { start: 1, carveExp: 1.0, rangeExp: 0.65 },
@@ -180,10 +191,12 @@
       laserPower: { minerals: 18, growth: 1.55 },
       cargo: { minerals: 28, growth: 1.5 },
       energyCap: { minerals: 32, growth: 1.5 },
+      homeNav: { minerals: 24, growth: 1 },
+      cruiseDrive: { minerals: 80, growth: 1 },
       // Ship Class: capped at 4, paid in rare Catalyst (+ crystals)
       influence: { crystals: 30, catalyst: 5, growth: 2.0, crystalGrowth: 2.0, catalystGrowth: 2.0 },
       factory: { minerals: 120, crystals: 2, growth: 2.0, crystalGrowth: 1.6 },
-      shipyard: { minerals: 250, crystals: 8, growth: 1 },
+      shipyard: G.outward ? { minerals: 120, growth: 1 } : { minerals: 250, crystals: 8, growth: 1 },
       // try-it structure costs (each builds many times; geometric per copy)
       beaconTower: { minerals: 180, crystals: 3, growth: 1.8, crystalGrowth: 1.5 },
       refinery: { minerals: 220, crystals: 6, growth: 1.9, crystalGrowth: 1.6 },
@@ -215,25 +228,29 @@
     },
 
     // ----- misc -----
-    save: { key: "coreforge.save.v3", interval: 8 }, // v3: rim-start geometry (v2 saves are center-start)
+    expedition: { radioRange: 340, contactRange: 135, wreckRange: 480, linkRange: 25, slack: 23 },
+    save: { key: "coreforge.save.v3" + (G.outward ? ".outward" : G.devMode ? ".dev" : ""),
+      interval: 8, generator: G.outward ? 35 : 32 },
     interactRange: 70, // factory interaction radius (* sqrtI)
   };
 
   // Developer toggles + slider multipliers (experiments). Persisted; edited
   // live from Settings.
   G.DEV = {
+    reducedMotion: typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches,
     // visual toggles
     sweep: true,
     grid: true,
-    bloom: false,
+    sound: true,
+    fog: true,
+    bloom: true,
     scanlines: false,
-    vignette: false,
+    vignette: true,
     invertTerrain: false,
     veinScanner: false,
-    parallaxStars: false,
+    parallaxStars: true,
     showFps: false,
     botTargets: false,
-    thickBeam: false,
     depthHaze: false,
     // gameplay toggles
     veinOnly: true,
@@ -242,7 +259,7 @@
     laserBurst: false,
     laserHeat: false,
     corePulse: false,
-    shipTrail: false,
+    shipTrail: true,
     screenShake: false,
     // terrain biome (dev): re-rolls the core's shape + ore. One at a time.
     biome: "default", // default | caverns | dense | rich | barren | catalystRush
@@ -289,5 +306,5 @@
   };
 
   // Build stamp (shown faintly bottom-left) to verify which build is live.
-  G.BUILD = "2026-06-10 · b31";
+  G.BUILD = "2026-12-20 · b40" + (G.practice ? " · PRACTICE" : G.devMode ? " · DEV" : G.outward ? " · CORE" : " · RIM");
 })(window.G);

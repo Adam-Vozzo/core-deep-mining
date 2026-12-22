@@ -1,53 +1,51 @@
-// CORE service worker — makes the game installable + playable offline.
-// Bump VERSION on every build so a fresh deploy replaces the old cache.
-const VERSION = "core-b31";
+// Bump with index.html and G.BUILD. Each release gets a complete, immutable shell.
+const BUILD = "b40";
+const SCOPE = self.registration.scope;
+const PREFIX = `core-deep-mining:${SCOPE}:`;
+const CACHE = PREFIX + BUILD;
+const INDEX = new URL("index.html", SCOPE).href;
+const VERSIONED = [
+  "manifest.webmanifest", "styles.css",
+  "js/expedition.js", "js/chart.js", "js/regions.js",
+  "js/util.js", "js/config.js", "js/audio.js", "js/effects.js", "js/route.js",
+  "js/world.js", "js/camera.js", "js/input.js",
+  "js/economy.js", "js/entities.js", "js/save.js", "js/ui.js", "js/game.js", "js/main.js",
+].map((path) => `${path}?v=${BUILD}`);
+const SHELL = new Set([
+  INDEX, ...VERSIONED, "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
+].map((path) => new URL(path, SCOPE).href));
 
-self.addEventListener("install", (e) => {
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener("fetch", (e) => {
-  const req = e.request;
-  if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  if (url.origin !== location.origin) return; // only handle same-origin
-
-  // Page navigations: network-first so a new build is picked up, fall back to
-  // the cached shell when offline.
-  if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html") || caches.match("./")))
-    );
-    return;
+async function install() {
+  const cache = await caches.open(CACHE);
+  // addAll is atomic. A failed fetch rejects install and leaves the active worker in charge.
+  await cache.addAll(Array.from(SHELL, (url) => new Request(url, { cache: "reload" })));
+  const html = await (await cache.match(INDEX)).text();
+  if (!VERSIONED.every((path) => html.includes(`"${path}"`))) {
+    throw new Error("CORE shell and worker builds differ");
   }
+  await self.skipWaiting();
+}
 
-  // Static assets: cache-first, with a background refresh.
-  e.respondWith(
-    caches.open(VERSION).then((cache) =>
-      cache.match(req).then((hit) => {
-        const net = fetch(req)
-          .then((res) => {
-            if (res && res.status === 200 && res.type === "basic") cache.put(req, res.clone());
-            return res;
-          })
-          .catch(() => hit);
-        return hit || net;
-      })
-    )
-  );
+async function activate() {
+  // Several games can share an origin. Only retire releases owned by this exact scope.
+  const old = (await caches.keys()).filter((key) => key.startsWith(PREFIX) && key !== CACHE);
+  await Promise.all(old.map((key) => caches.delete(key)));
+  await self.clients.claim();
+}
+
+self.addEventListener("install", (event) => event.waitUntil(install()));
+self.addEventListener("activate", (event) => event.waitUntil(activate()));
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  let key = req.url;
+  if (req.mode === "navigate") {
+    const page = new URL(req.url);
+    page.search = "";
+    page.hash = "";
+    if (page.href === SCOPE || page.href === INDEX) key = INDEX;
+  }
+  if (!SHELL.has(key)) return;
+  // Keep HTML and scripts on one build even if a newer deployment is incomplete.
+  event.respondWith(caches.match(key, { cacheName: CACHE }).then((hit) => hit || fetch(req)));
 });

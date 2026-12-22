@@ -12,60 +12,85 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="CORE" />
     <title>CORE — Deep Mining</title>
-    <link rel="manifest" href="manifest.webmanifest?v=b31" />
+    <link rel="manifest" href="manifest.webmanifest?v=b40" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="styles.css?v=b31" />
+    <link rel="stylesheet" href="styles.css?v=b40" />
   </head>
   <body>
     <canvas id="game"></canvas>
 
     <!-- HUD -->
     <div id="hud">
-      <div class="stat"><span class="ic ic-min">◈</span><span id="hud-minerals">0</span></div>
-      <div class="stat"><span class="ic ic-cry">✦</span><span id="hud-crystals">0</span></div>
-      <div class="stat"><span class="ic ic-cat">✷</span><span id="hud-catalyst">0</span></div>
-      <div class="stat"><span class="ic ic-bot">▴</span><span id="hud-bots">0/0</span></div>
-      <div class="stat"><span class="ic ic-fac">⬡</span><span id="hud-factories">0</span></div>
-      <div class="stat"><span class="ic ic-inf">◎</span><span id="hud-influence">1</span></div>
-      <div class="stat"><span class="ic ic-core">◌</span><span id="hud-core">0%</span></div>
+      <button id="instruments" type="button" aria-label="Cargo and storage" aria-haspopup="dialog">
+        <span class="readings" id="hud-cargo">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 17 17 10 14 3 17Z"/></svg>
+          <span class="c-min">◈ <span id="hud-minerals">0</span></span>
+          <span class="c-cry">✦ <span id="hud-crystals">0</span></span>
+          <span class="c-cat">✷ <span id="hud-catalyst">0</span></span>
+          <span id="distance" hidden></span>
+        </span>
+        <span class="readings" id="hud-bank" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M1 10H4M16 10H19M10 1V4M10 16V19"/></svg>
+          <span class="c-min">◈ <span id="stored-minerals">0</span></span>
+          <span class="c-cry">✦ <span id="stored-crystals">0</span></span>
+          <span class="c-cat">✷ <span id="stored-catalyst">0</span></span>
+        </span>
+      </button>
+      <div id="objective"></div>
+      <div id="range" hidden>
+        <span id="range-text"></span>
+      </div>
     </div>
 
     <button id="btn-help" aria-label="Glossary">?</button>
     <button id="btn-settings" aria-label="Settings">⚙</button>
     <button id="btn-build" aria-label="Build menu">☰ BUILD</button>
 
+    <div id="signal" role="status" hidden><strong></strong><span></span></div>
     <div id="prompt"></div>
-    <div id="range"></div>
-    <div id="toast"></div>
+    <div id="toast" role="status"></div>
+    <div id="save-status" role="alert" hidden></div>
     <div id="ver"></div>
     <div id="fps"></div>
 
     <!-- Upgrade modal -->
     <div id="modal">
-      <div id="modal-card">
+      <div id="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-sub">
         <div id="modal-head">
           <div>
             <div id="modal-title">BASE</div>
             <div id="modal-sub"></div>
           </div>
-          <button id="modal-close">✕</button>
+          <button id="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div id="modal-bank" aria-live="polite" aria-atomic="true" hidden>
+          <span class="bank-label">Bank</span>
+          <div class="c-min"><span>◈ Minerals</span><strong id="bank-minerals">0</strong></div>
+          <div class="c-cry"><span>✦ Crystals</span><strong id="bank-crystals">0</strong></div>
+          <div class="c-cat"><span>✷ Catalyst</span><strong id="bank-catalyst">0</strong></div>
         </div>
         <div id="modal-tabs"></div>
         <div id="modal-list"></div>
       </div>
     </div>
 
-    <script src="js/util.js?v=b31"></script>
-    <script src="js/config.js?v=b31"></script>
-    <script src="js/world.js?v=b31"></script>
-    <script src="js/camera.js?v=b31"></script>
-    <script src="js/input.js?v=b31"></script>
-    <script src="js/economy.js?v=b31"></script>
-    <script src="js/entities.js?v=b31"></script>
-    <script src="js/save.js?v=b31"></script>
-    <script src="js/ui.js?v=b31"></script>
-    <script src="js/game.js?v=b31"></script>
-    <script src="js/main.js?v=b31"></script>
+    <script src="js/util.js?v=b40"></script>
+    <script src="js/config.js?v=b40"></script>
+    <script src="js/audio.js?v=b40"></script>
+    <script src="js/effects.js?v=b40"></script>
+    <script src="js/route.js?v=b40"></script>
+    <script src="js/expedition.js?v=b40"></script>
+    <script src="js/chart.js?v=b40"></script>
+    <script src="js/world.js?v=b40"></script>
+    <script src="js/regions.js?v=b40"></script>
+    <script src="js/camera.js?v=b40"></script>
+    <script src="js/input.js?v=b40"></script>
+    <script src="js/economy.js?v=b40"></script>
+    <script src="js/entities.js?v=b40"></script>
+    <script src="js/save.js?v=b40"></script>
+    <script src="js/ui.js?v=b40"></script>
+    <script src="js/game.js?v=b40"></script>
+    <script src="js/main.js?v=b40"></script>
   </body>
 </html>

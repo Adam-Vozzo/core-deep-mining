@@ -19,6 +19,8 @@
         laserPower: 0,
         cargo: 0,
         energyCap: 0,
+        homeNav: 0,
+        cruiseDrive: 0,
         influence: 0,
         factory: 0, // number of factories built (drives factory build cost)
         shipyard: 0, // 0 or 1
@@ -72,6 +74,7 @@
       playerRadius: CFG.player.radius0 * sI,
       accel: CFG.player.accel * sI * D.shipAccel * spd,
       maxSpeed: CFG.player.maxSpeed * sI * D.shipSpeed * spd,
+      cruiseDrive: L.cruiseDrive > 0,
       turnRate: CFG.player.turnRate * D.turn,
       laserPower: laserPower,
       laserRange: CFG.laser.range0 * Math.pow(I, inf.rangeExp),
@@ -131,27 +134,27 @@
   // One-time, non-scaling augments researched & installed at the Shipyard.
   // `special` augments stay hidden until their wreck is salvaged (unlocked).
   Economy.AUGMENTS = [
-    { id: "compass", name: "Compass", desc: "A subtle arc on your hull with a needle pointing back to base, wherever you roam.", cost: { minerals: 120, crystals: 4 } },
+    { id: "compass", name: "Wreck Compass", desc: "Points to the nearest unsalvaged wreck.", cost: { minerals: 120, crystals: 4 } },
     { id: "resonance", name: "Resonance Scanner", desc: "A second needle that points toward the nearest Catalyst vein.", cost: { minerals: 300, crystals: 10, catalyst: 3 } },
     { id: "reserveCells", name: "Reserve Cells", desc: "+40% energy capacity.", cost: { minerals: 220, crystals: 8 } },
     { id: "hullPlating", name: "Hull Plating", desc: "Bore through solid rock far faster (less slowdown inside terrain).", cost: { minerals: 260, crystals: 6 } },
-    { id: "tractor", name: "Tractor Beam", desc: "Deposit cargo into a base or factory twice as fast.", cost: { minerals: 180, crystals: 5 } },
+    { id: "tractor", name: "Tractor Beam", desc: "Pull loose ore into your hold from twice the usual distance.", cost: { minerals: 180, crystals: 5 } },
     { id: "recharger", name: "Recharger", desc: "Slowly recharges your energy even away from base.", cost: { minerals: 280, crystals: 8 } },
     { id: "speed", name: "Afterburners", desc: "+30% ship speed and acceleration.", cost: { minerals: 200, crystals: 6 } },
     { id: "laserStrength", name: "Beam Amplifier", desc: "A thicker, stronger mining beam (+50% laser power).", cost: { minerals: 240, crystals: 7 } },
     {
       id: "veinScanner",
       name: "Vein Scanner",
-      desc: "Reveals nearby ore on your scope — minerals, crystal, and catalyst veins. Each level widens the scan range.",
+      desc: "See ore and glass farther away. Each level draws 2 extra power per second.",
       leveled: 3,
       tiers: [{ cost: { minerals: 150, crystals: 4 } }, { cost: { minerals: 320, crystals: 9 } }, { cost: { minerals: 560, crystals: 16 } }],
     },
-    { id: "flashlight", name: "Floodlight", desc: "A hull lamp that lights the dark automatically as you descend toward the heart.", cost: { minerals: 200, crystals: 6 } },
+    { id: "flashlight", name: "Floodlight", desc: "A hull lamp that lights dark rock automatically as you explore farther.", cost: { minerals: 200, crystals: 6 } },
     {
       id: "plasmaDrill",
       name: "Plasma Drill",
-      desc: "A plasma-phase cutting head. The only thing that carves OBSIDIAN — the violet glassrock sealing the deep vaults.",
-      cost: { minerals: 480, crystals: 16 },
+      desc: "Cut straight through violet obsidian. Without the drill your beam reflects off it.",
+      cost: G.outward ? { minerals: 240, crystals: 8 } : { minerals: 480, crystals: 16 },
     },
     // special — recovered from wrecks
     { id: "phaseDrive", name: "Phase Drive", desc: "Fly through solid rock at full speed.", cost: { minerals: 600, crystals: 20, catalyst: 5 }, special: true },
@@ -212,18 +215,20 @@
 
   Economy.UPGRADES = {
     ship: [
-      { id: "laserPower", name: "Laser Power", desc: "Carve veins faster." },
+      { id: "laserPower", name: "Laser Power", desc: "Add 14% of the starter beam’s power. Cut through rock faster." },
       { id: "cargo", name: "Cargo Hold", desc: "Carry more ore before you must return to deposit it." },
-      { id: "energyCap", name: "Energy Capacity", desc: "More energy and a faster recharge." },
+      { id: "energyCap", name: "Energy Capacity", desc: "Add 25% of the starting battery and recharge 35% faster per level. Stay out longer between stops." },
+      { id: "homeNav", name: "Home Navigator", desc: "Adds a return bearing, travel time and low-power warning. Follows your open tunnels back to BASE.", max: 1 },
+      { id: "cruiseDrive", name: "Cruise Drive", desc: "Hold straight in clear tunnels to reach 1.8× speed. Turn or release to slow down.", max: 1 },
     ],
     structures: [
-      { id: "factory", name: "Build Factory", desc: "Deploy a factory here that assembles autonomous mining bots." },
-      { id: "shipyard", name: "Build Shipyard", desc: "Construct a shipyard to research & install ship augments. Build one, then tap it.", max: 1 },
+      { id: "factory", name: "Build Factory", desc: G.outward ? "Deploy mining bots. After rescuing 04, use salvaged parts to power a remote charger." : "Deploy a factory here that assembles autonomous mining bots." },
+      { id: "shipyard", name: "Build Shipyard", desc: "Research and install new equipment here or from the Shipyard tab at BASE.", max: 1 },
       // try-it ideas (dev): each appears in the Structures menu when its
       // gameplay toggle is on, so you can prototype + tune before committing.
       { id: "beaconTower", name: "Build Beacon Tower", desc: "A small recharge beacon. Acts like a mini base — your ship recharges (slowly) within its range.", dev: "structBeacon" },
       { id: "refinery", name: "Build Refinery", desc: "Mining within its range pays much more — process veins on-site instead of hauling raw.", dev: "structRefinery" },
-      { id: "depot", name: "Build Ore Depot", desc: "Passively collects loose ore pickups from a wide radius into permanent banked resources.", dev: "structDepot" },
+      { id: "depot", name: "Build Ore Depot", desc: "Transfers nearby cargo and loose ore directly to storage.", dev: "structDepot" },
       { id: "scannerArray", name: "Build Scanner Array", desc: "A wide-area ping that lights up nearby veins on its own, even when you're far away.", dev: "structScanner" },
     ],
     factory: [
@@ -236,32 +241,40 @@
 
   // HUD glossary entries.
   Economy.GLOSSARY = [
-    { glyph: "◈", cls: "c-min", name: "Minerals", desc: "Primary resource from carving any rock. Funds most upgrades." },
+    { glyph: "◈", cls: "c-min", name: "Minerals", desc: "Look for glowing diamonds. Their colour follows the local rock. Bring the ore to BASE." },
     { glyph: "✦", cls: "c-cry", name: "Crystals", desc: "Mined from glittering crystal veins. Needed for advanced upgrades." },
-    { glyph: "✷", cls: "c-cat", name: "Catalyst", desc: "Rare shiny material from special veins. Required to grow Influence." },
-    { glyph: "▴", cls: "c-bot", name: "Bots", desc: "Active mining bots / total bay capacity across all factories." },
+    { glyph: "✷", cls: "c-cat", name: "Catalyst", desc: "Rare material for advanced and salvaged augments." },
+    { glyph: "▴", cls: "c-bot", name: "Bots", desc: "Helpers that mine and return ore to their factory." },
     { glyph: "⬡", cls: "c-fac", name: "Factories", desc: "Deployed factories. Each assembles and upgrades its own bots." },
-    { glyph: "◎", cls: "c-inf", name: "Ship Class", desc: "Your hull class (max V). Higher class scales you up and extends your reach." },
-    { glyph: "◌", cls: "c-core", name: "Core", desc: "Percent of the planet core you have assimilated." },
+    ...(G.outward ? [
+      { glyph: "◎", cls: "c-core", name: "Distance", desc: "Home is at the centre. The rim is " + CFG.world.outwardRadius.toLocaleString("en-US") + "u away. Open MAP to see explored tunnels and choose a destination." },
+      { glyph: "✚", cls: "c-cat", name: "Survey bot 04", desc: "Listen for two short notes and one long one. Your map records 04 on first contact. Drill through the glass, fly close and lead 04 home." },
+    ] : [{ glyph: "◌", cls: "c-core", name: "Distance", desc: "Your ship starts near the rim. The number ending in u measures how far you are from BASE." }]),
+    { glyph: "➤", cls: "c-min", name: "Home Navigator", desc: "Fit it in the Ship tab at BASE to see a return bearing and estimated flight time. A blocked route has no estimate." },
     { glyph: "▮", cls: "c-en", name: "Energy", desc: "The white bar right of your ship. Drains when acting outside recharge range; refill at BASE (fast) or a factory/beacon (slow). At zero you brown out — and can call an emergency tow for half your cargo." },
     { glyph: "▤", cls: "c-cargo", name: "Cargo", desc: "The amber bar left of your ship. Mined ore loads here; return to BASE to deposit it — factories only recharge you." },
-    { glyph: "⌖", cls: "c-cry", name: "Wreck", desc: "Ships buried in the rock. Dig one free, then tap it to salvage — unlocks a special augment at your Shipyard. Deeper wrecks pay more; the deepest are sealed in obsidian." },
-    { glyph: "⬢", cls: "c-cry", name: "Obsidian", desc: "Violet glassrock your mining laser can't cut. It seals the deep vaults — research the PLASMA DRILL at the Shipyard to carve it." },
+    { glyph: "⌖", cls: "c-cry", name: "Wreck", desc: "Expose a buried ship and salvage it to unlock a special augment. Sealed wrecks pay more." },
+    { glyph: "⬢", cls: "c-cry", name: "Obsidian", desc: "Violet glass reflects your laser onto nearby rock. Turn to aim the bounce or fit the Plasma Drill to cut through." },
   ];
+
+  Economy.PLAYER_SETTINGS = ["sound", "fog", "sweep", "grid", "bloom", "scanlines", "vignette", "invertTerrain", "parallaxStars", "shipTrail", "reducedMotion"];
 
   // Developer experiment toggles (Settings menu). kind: style | play.
   Economy.DEV_DEFS = [
+    { key: "sound", name: "Sound effects", desc: "Hear thrust, cutting, ore collection and docking.", kind: "visual" },
+    { key: "fog", name: "Light haze", desc: "Dim distant terrain by up to 5%. The scanner still controls when ore appears.", kind: "visual" },
+    { key: "shipTrail", name: "Ship Trail", desc: "Replace the engine flame with a glowing wake that traces your turns.", kind: "visual" },
+    { key: "reducedMotion", name: "Reduced motion", desc: "Steady warnings, no screen shake or light sweep.", kind: "visual" },
     { key: "sweep", name: "Light Sweep", desc: "Slow top-to-bottom light band.", kind: "visual" },
     { key: "grid", name: "Grid", desc: "Fixed world grid the ship flies over.", kind: "visual" },
     { key: "bloom", name: "Extra Bloom", desc: "Stronger glow on everything.", kind: "visual" },
     { key: "scanlines", name: "CRT Scanlines", desc: "Horizontal scanline overlay.", kind: "visual" },
-    { key: "vignette", name: "Vignette", desc: "Darken the screen edges.", kind: "visual" },
+    { key: "vignette", name: "Chromatic aberration", desc: "Split colours at the corners of the flight view. The centre stays clear.", kind: "visual" },
     { key: "invertTerrain", name: "Invert Terrain Shade", desc: "Flip to light rock / dark space.", kind: "visual" },
     { key: "veinScanner", name: "Vein Scanner (force)", desc: "Force the vein scanner on at full range, even without the augment.", kind: "visual" },
-    { key: "parallaxStars", name: "Parallax Stars", desc: "Drifting parallax starfield behind the core.", kind: "visual" },
-    { key: "showFps", name: "Show FPS", desc: "Frame-time / FPS readout, top-left of the canvas.", kind: "visual" },
+    { key: "parallaxStars", name: "Parallax Stars", desc: "Distant points of light behind open tunnels.", kind: "visual" },
+    { key: "showFps", name: "Show FPS", desc: "Frame rate and trip timing.", kind: "visual" },
     { key: "botTargets", name: "Bot Targets", desc: "Draw a line from each bot to what it's mining.", kind: "visual" },
-    { key: "thickBeam", name: "Thick Beam", desc: "Chunkier, brighter mining laser.", kind: "visual" },
     { key: "depthHaze", name: "Depth Haze", desc: "Darken toward the crust so the core reads as deep.", kind: "visual" },
     { key: "veinOnly", name: "Vein-Only Mining", desc: "Regular rock yields nothing — only veins pay.", kind: "gameplay" },
     { key: "laserAuto", name: "Laser: Targeting Array", desc: "Force auto-targeting on (try it with the other laser mods).", kind: "gameplay" },
@@ -274,7 +287,6 @@
     { key: "structRefinery", name: "Try: Refinery", desc: "Unlock a buildable refinery that boosts ore yield from veins you mine nearby.", kind: "gameplay" },
     { key: "structDepot", name: "Try: Ore Depot", desc: "Unlock a passive collector that vacuums loose pickups into permanent ore.", kind: "gameplay" },
     { key: "structScanner", name: "Try: Scanner Array", desc: "Unlock a wide-area ping that reveals veins around it on its own.", kind: "gameplay" },
-    { key: "shipTrail", name: "Ship Trail", desc: "The ship leaves a fading motion trail.", kind: "gameplay" },
     { key: "screenShake", name: "Screen Shake", desc: "Subtle camera shake while mining.", kind: "gameplay" },
     { key: "infiniteEnergy", name: "Infinite Energy", desc: "Never run out of energy.", kind: "cheat" },
     { key: "magnet", name: "Ore Magnet", desc: "Deposit mined ore instantly, anywhere.", kind: "cheat" },
