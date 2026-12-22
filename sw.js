@@ -1,11 +1,12 @@
 // Bump with index.html and G.BUILD. Each release gets a complete, immutable shell.
-const BUILD = "b40";
+const BUILD = "b41";
 const SCOPE = self.registration.scope;
 const PREFIX = `core-deep-mining:${SCOPE}:`;
 const CACHE = PREFIX + BUILD;
 const INDEX = new URL("index.html", SCOPE).href;
 const VERSIONED = [
   "manifest.webmanifest", "styles.css",
+  "js/avionics.js", "js/dock.js", "js/jobs.js", "js/salvage.js",
   "js/expedition.js", "js/chart.js", "js/regions.js",
   "js/util.js", "js/config.js", "js/audio.js", "js/effects.js", "js/route.js",
   "js/world.js", "js/camera.js", "js/input.js",

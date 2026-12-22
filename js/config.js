@@ -306,5 +306,5 @@
   };
 
   // Build stamp (shown faintly bottom-left) to verify which build is live.
-  G.BUILD = "2026-12-20 · b40" + (G.practice ? " · PRACTICE" : G.devMode ? " · DEV" : G.outward ? " · CORE" : " · RIM");
+  G.BUILD = "2026-12-22 · b41" + (G.practice ? " · PRACTICE" : G.devMode ? " · DEV" : G.outward ? " · CORE" : " · RIM");
 })(window.G);

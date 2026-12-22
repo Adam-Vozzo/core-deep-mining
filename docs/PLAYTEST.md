@@ -8,7 +8,7 @@ After the unassisted run, use the [separate dock study](dock-study.html) for a s
 
 ## Set up
 
-Use b40 with a fresh browser profile for each participant. Do not reset someone else's world. Keep the default effects for the first pass unless the player prefers reduced motion or muted audio. Test one control scheme per first play. Get consent before recording. A person can stop at any time. Keep the record local, with no personal identifiers.
+Use [b41](B41_DOCK_AND_FLIGHT.md) with a fresh browser profile for each participant. Do not reset someone else's world. Keep the default effects for the first pass unless the player prefers reduced motion or muted audio. Test one control scheme per first play. Get consent before recording. A person can stop at any time. Keep the record local, with no personal identifiers.
 
 Use an observation copy per participant.
 
@@ -73,6 +73,11 @@ Allow about fifteen minutes of active play. Pause the activity timer during a lo
 15. Compare an early Factory purchase, an early battery and a straight drill purchase. Record total trips, minimum charge on return, material shortfalls, any forced tow and whether the player could recover independently.
 16. On a fresh run before the rescue, fly a clear tunnel, then buy Cruise Drive under BASE → Ship. Check that it costs exactly 80 minerals, consumes no crystals and cannot be bought twice. Repeat the flight. Hold straight to reach 1.8× speed, then turn, release and approach a wall on separate runs. Repeat with a purchase after the rescue. Reload and verify the drive stays fitted.
 17. Resume b39 saves from before and after bringing 04 home. Only the pilot who already completed the rescue should inherit Cruise Drive. Check the balance, reload and confirm ownership again.
+
+18. Stop one haul short of the drill project. Ask the pilot what a Cargo upgrade would leave. Try a ricochet at 04’s glass. Record what they earn and whether they return to buy the project in one action.
+19. Compare thrust and cutting time before and after Scanner I. Store the scanner, reload, then switch it back on. The bank should stay unchanged. Repeat with the drill and listen for any suggestion to buy it twice.
+20. Leave one call pinned and hear another. Tow one part home. On a second run call an emergency tow, revisit that wreck and check that no new ore or battery grant appears.
+21. Assign a paid face via Local, reload mid-job, and compare the Factory receipt with the bank. Check that the helper stops on depletion. Try a second assignment from Station and recall it.
 
 ## Decide
 

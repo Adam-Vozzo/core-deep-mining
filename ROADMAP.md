@@ -1,8 +1,8 @@
 # CORE · From the central dock to launch
 
-**Current playable build · b40 · First Rescue**
+**Current playable build · b41 · First Rescue**
 
-[Campaign design](docs/GAME_DESIGN.md) · [Detailed demo brief](docs/CORE_DESIGN_PROMPT.md) · [Centre-out research](docs/CENTRE_OUT_RESEARCH.md) · [b31 historical review](docs/B31_REVIEW.md)
+[Dock and flight instruments](docs/B41_DOCK_AND_FLIGHT.md) · [Campaign design](docs/GAME_DESIGN.md) · [Detailed demo brief](docs/CORE_DESIGN_PROMPT.md) · [Centre-out research](docs/CENTRE_OUT_RESEARCH.md) · [b31 historical review](docs/B31_REVIEW.md)
 
 > Fly out from the last powered station. Bring someone home through a tunnel only you could have made.
 
@@ -10,14 +10,15 @@
 
 Serve the repository root with any local static HTTP server and open [the game](index.html). The normal launch starts an outward world. Settings switches between that world and the old rim campaign, each with its own save. The original campaign is also available with `?rim=1`. Use `?practice=1` for a disposable cutting room and `?dev=1` for the older tuning lab.
 
-For an offline copy, run `node tools/standalone.cjs` from the repository root. Open the generated `build/CORE-First-Rescue-b40.html` in a browser. The [builder](tools/standalone.cjs) embeds the game and its assets. The file and the hosted game use separate browser storage. Keep using the same address and profile to resume a hosted run.
+For an offline copy, run `node tools/standalone.cjs` from the repository root. Open the generated `build/CORE-First-Rescue-b41.html` in a browser. The [builder](tools/standalone.cjs) embeds the game and its assets. The file and the hosted game use separate browser storage. Keep using the same address and profile to resume a hosted run.
 
 1. Hold **W** to fly, steer with **A/D**, use **E** to interact and **M** for the map. With a pointer, drag a little to turn and cut, drag farther to fly and tap a target to interact. The beam fires on contact.
 2. Return with 18 minerals for Laser Power I. Tug 09 gives a last sighting southeast or southwest of home. You can search that sector first or select Crystal on MAP and stock up.
 3. Within 340u of 04, listen for two short notes and one long one. Watch the pulses if muted. The first reception logs 04 on MAP. At 135u the pilot hears directly from the trapped ship. Bank your mined cargo at BASE.
-4. Build the Shipyard for 120 minerals under Structures. Install the Plasma Drill for 240 minerals and 8 crystals. Energy Capacity I costs 32 minerals and gives 75 extra charge for detours. Bore through the glass and fly within 25u to link.
+4. At CORE open **Dock → Expedition**. Build the Shipyard and fit the Plasma Drill in one payment of 360 minerals and 8 crystals. If the yard is built, pay 240 and 8. Energy Capacity I costs 32 minerals and adds 75 charge. Bore through the glass and fly within 25u to link.
 5. Lead 04 back to the home ring. Once both ships dock, 04 opens the longer-range wreck search.
-6. For the optional follow-up, listen for a second distress call within 480u of a wreck. Salvage the hull and build a Factory in either order to power a permanent charging stop.
+6. Listen within 480u of a wreck. Choose a logged contact, salvage the hull and bring its charger home. A Factory and 04 power the stop at the original hull. Bring back more parts to extend the network.
+7. Open **Station** to dispatch a helper or manage a Factory. On the Local map you can also assign a surveyed seam or troublesome bend while docked. Look for its receipt when the bot comes home.
 
 Tap the resource symbols to compare the ship and base inventories. At home, the two rows count the transfer in opposite directions. Your funds are spendable on arrival. For manual guidance choose Home on MAP. Automatic heading and travel time come with the 24-mineral Home Navigator in the Ship tab.
 
@@ -25,15 +26,15 @@ Tap the resource symbols to compare the ship and base inventories. At home, the 
 
 **Scope.** The first rescue works end to end. Five [distinct wall treatments](docs/CORE_DESIGN_PROMPT.md#reading-the-disc) now follow the existing rock formations. The curved boundary marks the edge at 4,000u. Surveyed terrain keeps its regional colour. Unexplored space on Whole Disc stays black. Beyond the original 2,600u there are new gallery pockets, a second fault, freight corridors and 16 more wrecks. The later rescue jobs, heat and current mechanics, carrier escorts and the final tow are proposed work. The first test is whether players find 04 by listening and then reuse their tunnels.
 
-**Returning pilots.** Open the same address and browser profile to expand an existing central save. If you brought 04 home in b39, you keep the Cruise Drive you earned. New rescues leave the drive as a separate purchase. A powered b38 relay converts to a known position for 04. Prior purchases and balances stay intact. The old mast, its recharge field and its reward are retired. The older rim campaign keeps its original size. Older builds cannot resume a converted central save.
+**Returning pilots.** b41 keeps b40 cuts and equipped items. It credits retired Bot Drills levels once. Existing bots wait for jobs. Only fresh worlds gain the new ricochet seam beside 04. Open the same address and browser profile to expand an existing central save. If you brought 04 home in b39, you keep the Cruise Drive you earned. New rescues leave the drive as a separate purchase. A powered b38 relay converts to a known position for 04. Prior purchases and balances stay intact. The old mast, its recharge field and its reward are retired. The older rim campaign keeps its original size. Older builds cannot resume a converted central save.
 
-**Try the ricochet.** In practice (`?practice=1`), fly straight into the mine until the violet glass reflects the cutter. Turn slightly to cut the side walls. In the campaign, fitting the Plasma Drill lets the beam penetrate the glass instead.
+**Try the ricochet.** In practice (`?practice=1`), fly straight into the mine until the violet glass reflects the cutter. Turn slightly to cut the side walls. In a new campaign, try the same shot on 04’s glass to work the side seam. The Plasma Drill penetrates glass. Switch it off or back on for free in **Ship → Equipment bay**.
 
 ## Next playable change
 
-The [upgrade and station review](docs/BASE_AND_PROGRESSION.md) proposes a new order for the next experiments. [Try the dock study](docs/dock-study.html) to spend a sample haul and repair a charging stop. The study is separate from b40.
+[The b41 dock and flight notes](docs/B41_DOCK_AND_FLIGHT.md) show the playable result of the [upgrade review](docs/BASE_AND_PROGRESSION.md). The [study](docs/dock-study.html) preserves the earlier design experiment.
 
-First test free equipment refits and power previews, and remove the ineffective Bot Drills offer. Then test one combined yard and drill purchase. Use **06 · Read a seam** to put a paying seam in reach of the reflected beam at 04’s shell. Can a pilot fund the last part of the project while scouting? Prototype the linked crystal fracture separately. Use **07 · The connecting cut** to give both routes a shared shortcut.
+First observe whether a pilot who comes up short can use the glass seam to finish funding the drill. Check whether someone with two calls logged can dispatch a bot while keeping their chosen course. Then prototype the linked crystal fracture in **06 · Read a seam** and the shared shortcut in **07 · The connecting cut**.
 
 Keep the radius fixed. The first longer expedition should make a freight tunnel worth reopening to bring a wider carrier home and restore a power stop. Later, the Thermal Fault should reward a permanent bypass and the Outer Workings should give the player a reason to reach the rim and bring 09 home.
 
@@ -51,7 +52,7 @@ Keep the radius fixed. The first longer expedition should make a freight tunnel 
 
 A slice ends with a playable decision, a lasting result and a way to tell whether it worked. Durations below are active play targets, including earlier chapters where stated. They are not production schedules. Each milestone ends with an explicit decision to continue, repeat or cut.
 
-### M0 · Working centre-out prototype · b40
+### M0 · Working centre-out prototype · b41
 
 | Slice | What can be played now | Evidence and next check |
 |---|---|---|
@@ -60,9 +61,9 @@ A slice ends with a playable decision, a lasting result and a way to tell whethe
 | 03 · A light in the dark | 04 broadcasts from behind the glass. Closer approaches produce faster calls, then a short message. | [Mission tests](tests/expedition.test.cjs). Leave range, reload, return with audio muted and check the same ship can be found. |
 | 04 · First Rescue | Breach the chamber and bring 04 home. A tow leaves 04 waiting. 04 extends wreck detection to 480u. Power a salvaged charger with a Factory. | [Cruise tests](tests/cruise.test.cjs) cover 30, 60 and 120 Hz. On a 750u straight return at 60 Hz, fitting Cruise Drive cut time from 15.87s to 9.10s, about 43%. Check whether buyers notice it. |
 
-**Build decision.** Invite a small playtest. Use b40 as the baseline. Check [region lighting and low power](tests/regions.test.cjs) alongside the flight tests. Record the first point of confusion before adding more instructions.
+**Build decision.** Invite a small playtest of b41. Keep b40 as the baseline. Check [region lighting and low power](tests/regions.test.cjs) alongside the flight tests. Record the first point of confusion before adding more instructions.
 
-**Upgrade priorities.** The build suggests the next fitting and warns when a purchase would spend a fully funded drill budget. The first test should compare pilots who search first with those who buy equipment first. Record whether they understand that the 360 minerals and 8 crystals cover the yard and drill together. If optional spending stalls the rescue, prioritise the recovery job in slice 09. Before adding more sensors, show their continuous power cost and test a way to switch them off.
+**Upgrade priorities.** The [unified dock](js/dock.js) shows the bank, project shortfall, post-spend balance and endurance. Compare pilots who search first with those who buy equipment first. Check whether they understand the combined cost, know how to store a scanner for free and choose a job for their first bot. If optional spending stalls the rescue, prioritise the recovery job in slice 09.
 
 ### M1 · Make the fork memorable · next sprint
 
@@ -71,7 +72,7 @@ A slice ends with a playable decision, a lasting result and a way to tell whethe
 | 05 · Arrival | A skippable whole-disc arrival, 09 towing the player, a missing cable and a cut to the same orientation. A still composition works with reduced motion. | A first input starts steering immediately. Returning players skip the sequence. A new pilot can point home and say why 09 left. |
 | 06 · Read a seam | Give crystal necks a distinctive silhouette and sound. Add a short linked fracture across up to three connected cells. Show the first haul's value before docking. | Test matched footage with effects on and off. Players distinguish air, rock, crystal and sealed glass on a muted phone. Every broken cell pays once. |
 | 07 · The connecting cut | Give both branches an inner mouth, a visible clue to the other side and a new optional cross-cut. Give 04's room a distinctive fault line. | Some players choose each first destination. At least half of eight uncoached players reuse or connect a route and can say what the cut saved. |
-| 08 · The way back | Extend the optional Home Navigator to compare all known power stops. Add replayable radio calls. | Players navigate home from a manual map selection or a fitted return bearing. After a mid-turn reload, guidance leads to verified power or reports uncertainty. |
+| 08 · The way back | Extend the optional Home Navigator from direct charger comparisons to verified multi-leg routes between stops. Add replayable radio calls. | Players navigate home from a manual map selection or a fitted return bearing. After a mid-turn reload, guidance leads to verified power or reports uncertainty. |
 
 **Build decision.** Run 6–10 observed sessions with a fresh group. If everyone flies down one marker line, change the choice at the fork. If people want to leave BASE again, keep the map size and advance to resilience.
 

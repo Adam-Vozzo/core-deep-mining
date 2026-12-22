@@ -10,7 +10,7 @@ const html = source
   .replace(/ +<link rel="(?:manifest|apple-touch-icon)"[^>]+>\r?\n/g, "")
   .replace(/href="icons\/icon-192.png"/, () => 'href="data:image/png;base64,' +
     fs.readFileSync(path.join(root, "icons/icon-192.png")).toString("base64") + '"')
-  .replace(/<link rel="stylesheet" href="styles\.css\?v=b\d+" \/>/, () => "<style>\n" + read("styles.css") + "</style>")
+  .replace(/<link rel="stylesheet" href="([\w-]+\.css)\?v=b\d+" \/>/g, (_, file) => "<style>\n" + read(file) + "</style>")
   .replace(/<script src="(js\/[\w-]+\.js)\?v=b\d+"><\/script>/g,
     (_, file) => "<script>\n" + read(file).replace(/<\/script/gi, "<\\/script") + "\n</script>");
 if (/<script src=|<link rel="(?:manifest|stylesheet)"/.test(html)) throw new Error("Unbundled game asset");

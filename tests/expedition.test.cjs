@@ -74,7 +74,7 @@ test("scouting or mining first both fund the rescue and survive a mid-escort rel
     assert.equal(g.mission.heard, false);
     assert.deepEqual(G.Expedition.guidance(g).targets, []);
     assert.match(G.Expedition.guidance(g).text, /south(east|west)/);
-    assert.equal(G.Expedition.recommend(g), "shipyard");
+    assert.equal(G.Expedition.recommend(g), "plasmaDrill");
     assert.deepEqual(G.Expedition.rescueCost(g), { minerals: 360, crystals: 8 });
     if (scout) {
       fly(g, hz, rescue, () => g.mission.heard);
@@ -124,14 +124,20 @@ test("scouting or mining first both fund the rescue and survive a mid-escort rel
       assert.equal(G.Expedition.searchTarget(g), wreck);
       g.pinSite("search");
       fly(g, hz, wreck, () => g.canSalvage(wreck, g.player.x, g.player.y));
+      const bank = g.state.minerals;
       g.salvageWreck(wreck);
-      assert.ok(g.mission.outpost);
+      assert.equal(g.state.minerals, bank);
+      assert.equal(g.mission.towedHull.id, wreck.id);
+      assert.ok(!g.mission.outpost);
       g.input.reset();
       for (let i = 0; i < 20 * hz && g.player.energy < g.stats.energyMax; i++) g.simulate(1 / hz, false);
       assert.equal(g.player.energy, g.stats.energyMax);
       g = reload(g);
+      assert.equal(g.mission.towedHull.id, wreck.id);
       dock(g, hz);
-      assert.ok(g.mission.outpost);
+      assert.deepEqual(g.mission.outpost, { x: wreck.x, y: wreck.y });
+      assert.equal(g.mission.towedHull, undefined);
+      assert.ok(g.state.minerals > bank);
     }
   }
 });
@@ -236,7 +242,7 @@ test("the post-rescue briefing respects existing upgrades and tracks an actual w
   g.mission.heard = true;
   g.state.levels.laserPower = 1;
   g.addResources(152, 2, 0);
-  assert.equal(G.Expedition.tab(g), "structures");
+  assert.equal(G.Expedition.tab(g), "station");
   assert.match(G.Expedition.guidance(g).text, /Factory/);
   assert.ok(g.buyUpgrade("factory"));
   assert.equal(G.Expedition.tab(g), "ship");
@@ -266,9 +272,15 @@ test("the post-rescue briefing respects existing upgrades and tracks an actual w
   assert.ok(!G.Chart.describe(g).points.some(t => t.id === "search"));
   g.salvageWreck(target);
   g = reload(g);
+  assert.equal(g.mission.towedHull.id, target.id);
+  assert.ok(!g.mission.outpost);
+  Object.assign(g.player, { x: 0, y: 0 });
+  g.simulate(1 / 60, false);
+  g = reload(g);
   assert.deepEqual(g.mission.outpost, { x: target.x, y: target.y });
   assert.equal(g.structures.filter(s => s.kind === "beaconTower").length, 1);
   assert.ok(G.Chart.describe(g).points.some(t => t.id === "outpost"));
+  Object.assign(g.player, { x: target.x, y: target.y });
   g.player.energy = 40;
   g.player.cargo.m = 4;
   g.simulate(1 / 60, false);
@@ -384,4 +396,178 @@ test("a truncated expansion block falls back to the last complete world", () => 
   slots.set(key, JSON.stringify(damaged));
   assert.equal(G.Save.load().econ.minerals, 0);
   assert.match(G.Save.status, /Recovered/);
+});
+
+test("the rescue checkout is atomic, keeps a yard socket and respects an existing yard", () => {
+  const g = start(42);
+  g.state.levels.laserPower = 1;
+  g.addResources(359, 8);
+  assert.equal(g.buyDrillProject(), false);
+  assert.equal(g.shipyard, null);
+  assert.equal(g.state.minerals, 359);
+  assert.equal(g.state.crystals, 8);
+  g.addResources(1, 0);
+  assert.equal(g.buyAugment("plasmaDrill"), false);
+  const pad = g.buildPad;
+  g.buildPad = () => null;
+  assert.equal(g.buyDrillProject(), false);
+  assert.equal(g.state.minerals, 360);
+  g.buildPad = pad;
+  for (let i = 0; i < 20; i++) {
+    const pos = g.buildPad("factory");
+    if (!pos) break;
+    g.spawnFactory(pos.x, pos.y);
+  }
+  assert.equal(g.buildPad("factory"), null);
+  assert.ok(g.buyDrillProject());
+  assert.ok(g.shipyard && g.stats.plasmaDrill);
+  assert.equal(g.state.minerals + g.state.crystals, 0);
+  assert.equal(g.buyDrillProject(), false);
+  const again = reload(g);
+  assert.ok(again.shipyard && again.stats.plasmaDrill);
+  const early = start(73);
+  early.addResources(360, 8);
+  assert.ok(early.buyUpgrade("shipyard"));
+  assert.ok(early.buyDrillProject());
+  assert.equal(early.state.minerals + early.state.crystals, 0);
+});
+
+test("storing a drill survives reload, keeps it owned and gives an actionable free refit", () => {
+  let g = start(73);
+  g.addResources(1200, 50);
+  assert.ok(g.buyUpgrade("laserPower"));
+  assert.ok(g.buyDrillProject());
+  assert.ok(g.buyAugment("veinScanner"));
+  g.mission.heard = true;
+  assert.ok(g.setEquipment("veinScanner", 0));
+  assert.ok(g.setEquipment("plasmaDrill", 0));
+  const bank = g.state.minerals;
+  g = reload(g);
+  assert.equal(g.stats.plasmaDrill, false);
+  assert.equal(G.Economy.activeLevel(g.state, "veinScanner"), 0);
+  assert.equal(G.Expedition.recommend(g), null);
+  assert.match(G.Expedition.guidance(g).text, /refit/i);
+  assert.match(G.Expedition.brief(g), /stored/i);
+  assert.match(G.Chart.describe(g).points.find(t => t.id === "rescue").detail, /refit/i);
+  g.player.nearBase = false;
+  assert.equal(g.setEquipment("plasmaDrill", 1), false);
+  g.player.nearBase = true;
+  assert.ok(g.setEquipment("plasmaDrill", 1));
+  assert.equal(g.state.minerals, bank);
+  assert.ok(g.buyAugment("veinScanner"));
+  assert.equal(G.Economy.activeLevel(g.state, "veinScanner"), 2);
+});
+
+test("the turn at the glass can pay a pilot through reflected hits and stays mined on reload", () => {
+  for (const seed of [3, 42, 73, 101]) {
+    const g = start(seed), w = g.world, h = w.sites.rescue, p = g.player;
+    const d = Math.hypot(h.x, h.y), ux = h.x / d, uy = h.y / d;
+    const glass = w.firstObsidian(h.x - 132 * ux, h.y - 132 * uy, h.x, h.y);
+    assert.equal(w.reflectCells.size, 10);
+    const left = world => [...world.reflectCells].reduce((v, id) => v + world.density[id], 0);
+    const before = left(w);
+    w.carve(glass.x, glass.y, 60, 1, false, true);
+    assert.equal(left(w), before);
+    // Isolate the actual payment from the ten authored cells.
+    w.vein.fill(0);
+    for (const id of w.reflectCells) w.vein[id] = 1;
+    p.maxCargo = g.stats.cargoCapacity;
+    let paid = 0;
+    for (const back of [17, 23, 12, 28]) for (let i = 0; i < 100; i++) {
+      const a = Math.atan2(uy, ux) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .019;
+      p.x = glass.x - ux * back;
+      p.y = glass.y - uy * back;
+      const old = p.cargo.m;
+      const shot = p._castBeam(p.x + 6 * Math.cos(a), p.y + 6 * Math.sin(a), a,
+        g.stats.laserRange, g.stats.laserPower, .24, g.stats, w, g, 1);
+      if (shot.bounce?.hit) paid += p.cargo.m - old;
+    }
+    assert.ok(paid > 60 && paid < 112, "seed " + seed + " paid " + paid);
+    if (seed === 42) {
+      G.Chart.record(g);
+      assert.ok(Math.abs(left(reload(g).world) - left(w)) < .025);
+    }
+  }
+});
+
+test("salvage with a full hold leaves a real cache and a failed tow never duplicates the battery or ore", () => {
+  let g = start(101);
+  g.mission.rescued = true;
+  let wr = g.wrecks[0];
+  g.world.clearCircle(wr.x, wr.y, 22);
+  Object.assign(g.player, { x: wr.x, y: wr.y, nearBase: false, energy: 7 });
+  g.player.cargo.m = g.stats.cargoCapacity;
+  g.salvageWreck(wr);
+  const cache = g.mission.caches[wr.id];
+  const mass = cache.m + cache.c + cache.k;
+  assert.ok(mass > 0 && g.player.energy === g.stats.energyMax);
+  assert.equal(g.state.minerals, 0);
+  g.player.brownout = true;
+  g.emergencyTow();
+  assert.equal(wr.salvaged, false);
+  assert.ok(!g.mission.towedHull && !g.mission.outpost);
+  g = reload(g);
+  wr = g.wrecks[0];
+  assert.ok(G.Expedition.contacts(g).includes(wr));
+  Object.assign(g.player, { x: wr.x, y: wr.y, nearBase: false, energy: 23 });
+  g.salvageWreck(wr);
+  assert.equal(g.player.energy, 23);
+  assert.ok(Math.abs(g.player.cargoLoad - mass) < 1e-5);
+  assert.equal(g.mission.caches[wr.id].m, 0);
+  assert.equal(g.mission.towedHull.id, wr.id);
+});
+
+test("retired Bot Drills purchases refund at historical prices just once", () => {
+  const g = start(101);
+  g.spawnFactory(64, 0);
+  const f = g.factories[0];
+  f.levels.botPower = 3;
+  assert.ok(G.Save.save(g));
+  const data = G.Save.load();
+  delete data.glassSeam;
+  delete data.econ.active;
+  const older = start(null, data);
+  assert.equal(older.world.reflectCells, undefined);
+  const amount = [0, 1, 2].reduce((sum, n) => sum + G.Economy.cost("botPower", n).minerals, 0);
+  assert.equal(older.state.minerals, amount);
+  assert.equal(older.buyUpgrade("botPower", older.factories[0]), false);
+  assert.equal(reload(older).state.minerals, amount);
+});
+
+test("Home Navigator prices cruise on long clear lanes, keeps bends slow and counts the Recharger", () => {
+  const g = start(42);
+  g.world.density.fill(0);
+  g.world.obsidian.fill(0);
+  g.player.y = 1300;
+  g.player.nearBase = false;
+  const normal = G.UI.homeEstimate(g), short = G.Route.flightSeconds(g, 70);
+  g.state.levels.cruiseDrive = 1;
+  g.recomputeStats();
+  const cruise = G.UI.homeEstimate(g);
+  assert.ok(cruise.seconds < normal.seconds);
+  assert.equal(G.Route.flightSeconds(g, 70), short);
+  g.state.augments.recharger = true;
+  assert.ok(G.UI.homeEstimate(g).reserve < cruise.reserve);
+});
+
+test("a closer charger needs an open approach and never hijacks the trip home", () => {
+  const g = start(101);
+  g.world.density.fill(0);
+  g.world.obsidian.fill(0);
+  g.mission.rescued = true;
+  g.addResources(32, 0);
+  assert.ok(g.buyUpgrade("energyCap"));
+  assert.equal(g.player.energy, g.stats.energyMax);
+  g.player.y = 1000;
+  g.player.nearBase = false;
+  const stop = { x: 320, y: 1000, id: g.wrecks[0].id };
+  g.mission.outposts = [stop];
+  const shorter = G.UI.homeEstimate(g);
+  assert.equal(shorter.stop.id, stop.id);
+  g.mission.pin = "home";
+  assert.ok(G.UI.homeEstimate(g).seconds > shorter.seconds);
+  g.mission.pin = null;
+  const grid = x => Math.round((x + g.world.radius) / g.world.cell);
+  g.world.density[g.world.idx(grid(90), grid(1000))] = 1;
+  assert.equal(G.UI.homeEstimate(g).stop, null);
 });

@@ -47,7 +47,8 @@
     unpack(cells, data, game.world);
     const valid = Array.isArray(track) && track.length <= trackLimit && track.length % 2 === 0 &&
       track.every(v => Number.isInteger(v) && Math.abs(v) <= game.world.radius);
-    surveys.set(game, { cells, track: valid ? track.slice() : [] });
+    // Calls already in a loaded log are old news when the map first opens.
+    surveys.set(game, { cells, track: valid ? track.slice() : [], seen: game.mission?.heardIds?.at(-1) });
     if (game.player) Chart.record(game);
   };
 
@@ -144,6 +145,8 @@
     return { mask, unknown, trail, rock };
   }
 
+  // Compass bearing from the ship, clockwise from north.
+  const bearing = (from, to) => String(Math.round((Math.atan2(to.x - from.x, from.y - to.y) / TAU * 360 + 360)) % 360).padStart(3, "0") + "°";
   const units = distance => Math.round(distance) + "u";
 
   // A translucent wash softens the broad colours in the local view only.
@@ -186,25 +189,39 @@
     // A recovered fix follows 04's actual position, including after a tow.
     if ((mission.heard || mission.waiting) && !mission.linked && !mission.rescued) {
       points.push({ id: "rescue", point: mission.bot, label: "Bot 04", symbol: "✚", color: "#e0baff",
-        detail: mission.waiting ? "Resume rescue" : game.stats.plasmaDrill ? "Rescue 04" : "Needs Plasma Drill" });
+        detail: mission.waiting ? "Resume rescue" : game.stats.plasmaDrill ? "Rescue 04" :
+          G.Economy?.augmentLevel(game.state, "plasmaDrill") ? "Refit Plasma Drill" : "Needs Plasma Drill" });
     }
-    const lost = G.Expedition?.searchTarget(game);
-    if (lost) points.push({ id: "search", point: lost, label: "Signal", symbol: "⌖", color: "#92e4ca",
-      detail: game.state.levels.energyCap ? "Search the wreck" : "Long flight · Fit battery" });
-    if (mission.outpost) points.push({ id: "outpost", point: mission.outpost, label: "Outpost",
-      symbol: "◉", color: "#ffdda9", detail: "Recharge here" });
+    const { Expedition } = G, tow = mission.towedHull;
+    const closest = (a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y);
+    const chosen = Expedition?.searchTarget(game)?.id;
+    for (const wr of (Expedition?.contacts(game) || []).sort(closest)) {
+      points.push({ id: "search", hull: wr.id, chosen: wr.id === chosen, point: wr, label: Expedition.hullName(game, wr.id),
+        symbol: "⌖", color: "#79e7ce", detail: game.state.levels.energyCap ? "Salvage its charger" : "Long flight · Fit battery" });
+    }
+    const outposts = Expedition?.outposts(game) || [];
+    const stop = outposts.some(o => o.id === mission.outpostId) ? mission.outpostId : outposts[0]?.id;
+    for (const o of outposts.sort(closest)) {
+      points.push({ id: "outpost", hull: o.id, chosen: o.id === stop, point: o, label: Expedition.hullName(game, o.id),
+        symbol: "◉", color: "#ffc56b", detail: "Outpost · Recharge here" });
+    }
+    // An escort only leads home. A tow can still divert to a charger.
+    const allowed = id => id === "home" || (!mission.linked && (!tow || id === "outpost"));
     for (const t of points) {
+      t.bearing = bearing(player, t.point);
       t.distance = units(Math.hypot(t.point.x - player.x, t.point.y - player.y));
-      t.tracked = t.id === mission.pin && (!mission.linked || t.id === "home");
-      t.disabled = !t.tracked && (!!t.disabled || (mission.linked && t.id !== "home"));
+      t.tracked = t.id === mission.pin && t.chosen !== false && allowed(t.id);
+      t.disabled = !t.tracked && (!!t.disabled || !allowed(t.id));
       if (t.tracked) t.detail = "Stop tracking";
+      else if (tow && !allowed(t.id)) t.detail = "Unload the tow first";
     }
     return {
       title: world.regionAt(player.x, player.y),
       location: points[0].distance + " from home",
-      heading: mission.linked ? "Lead 04 home" : trip === "mine" ? "Mine " + G.CFG.cost.laserPower.minerals + " minerals" :
+      heading: mission.linked ? "Lead 04 home" : tow ? "Tow " + Expedition.hullName(game, tow.id) + " home" : trip === "mine" ? "Mine " + G.CFG.cost.laserPower.minerals + " minerals" :
         trip === "home" ? "Return home" : trip === "fit" ? "Fit Laser Power" : "Choose a destination",
       points,
+      log: Expedition?.hullLog(game) || [],
     };
   };
 
@@ -223,7 +240,8 @@
   };
 
   const ui = {};
-  let targets, hits, texture, globalView;
+  let targets, hits, texture, globalView, fresh;
+  const isFresh = t => t.id === "search" && t.hull === fresh;
 
   function draw(game) {
     const canvas = ui.plot, ctx = canvas.getContext("2d"), w = game.world, ship = game.player;
@@ -255,6 +273,18 @@
       ctx.lineWidth = weight;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
+      ctx.stroke();
+    };
+    // The instrument mark matches the acquisition bracket in flight.
+    const brackets = (x, y, half, leg, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        ctx.moveTo(x + a * half, y + b * (half - leg));
+        ctx.lineTo(x + a * half, y + b * half);
+        ctx.lineTo(x + a * (half - leg), y + b * half);
+      }
       ctx.stroke();
     };
     const text = (label, x, y, color) => {
@@ -313,8 +343,9 @@
     ctx.restore();
     if (!globalView) {
       circle(ox, oy, game.stats.baseRange * scale, "#ffb1519c");
-      if (game.mission.outpost) {
-        const pos = project(game.mission.outpost);
+      for (const t of targets) {
+        if (t.id !== "outpost") continue;
+        const pos = project(t.point);
         circle(pos.x, pos.y, G.CFG.structures.beaconTower.range * game.stats.sqrtI * scale, "#ffdda98c");
       }
     }
@@ -324,6 +355,24 @@
         const a = i * TAU / 72, r = radius + (i % 6 ? 4 : 9);
         line(ox + Math.cos(a) * (radius + 1), oy + Math.sin(a) * (radius + 1),
           ox + Math.cos(a) * r, oy + Math.sin(a) * r, "#aac5e69c");
+      }
+    } else {
+      // Range ticks along the frame stay fixed to the world as the ship moves.
+      const step = 50 * scale, first = v => ((v % step) + step) % step;
+      for (let x = first(ox), i = Math.round((x - ox) / step); x < width; x += step, i++) {
+        const n = i % 2 ? 3 : 7;
+        line(x, 0, x, n, "#aac5e65c");
+        line(x, height, x, height - n, "#aac5e65c");
+      }
+      for (let y = first(oy), i = Math.round((y - oy) / step); y < height; y += step, i++) {
+        const n = i % 2 ? 3 : 7;
+        line(0, y, n, y, "#aac5e65c");
+        line(width, y, width - n, y, "#aac5e65c");
+      }
+      // A compass ring around the hull reads against the bearings in the list.
+      for (let i = 0; i < 36; i++) {
+        const a = i * TAU / 36, r = i % 9 ? 32 : 28;
+        line(pilot.x + Math.cos(a) * r, pilot.y + Math.sin(a) * r, pilot.x + Math.cos(a) * 35, pilot.y + Math.sin(a) * 35, "#ffd9a066");
       }
     }
     text("N", width / 2, 12, "#c8d3e0");
@@ -357,9 +406,9 @@
         ctx.setLineDash([3, 5]);
         line(pilot.x, pilot.y, x, y, color);
         ctx.setLineDash([]);
-        circle(x, y, 13, color);
       }
-      if (!t.disabled) hits.push({ id: t.id, x: x - 13, y: y - 13, w: 26, h: 26 });
+      if (active || isFresh(t)) brackets(x, y, 14, 5, color);
+      if (!t.disabled) hits.push({ target: t, x: x - 13, y: y - 13, w: 26, h: 26 });
       const label = t.label.toUpperCase(), lw = ctx.measureText(label).width + 12;
       const sign = x >= ox ? 1 : -1;
       let box;
@@ -369,7 +418,7 @@
         const top = y + offset - 10;
         if (top < 3 || top + 20 > height - 3 || left < 3 || left + lw > width - 3) continue;
         if (occupied.some(o => left < o.x + o.w && left + lw > o.x && top < o.y + o.h && top + 20 > o.y)) continue;
-        const candidate = { id: t.id, x: left, y: top, w: lw, h: 20 };
+        const candidate = { target: t, x: left, y: top, w: lw, h: 20 };
         if (!box) box = candidate;
         if (!globalView || !coversRoute(candidate)) {
           box = candidate;
@@ -409,14 +458,91 @@
     ctx.restore();
   }
 
-  function select(game, id) {
+  // Local orders use only the routes the pilot actually flew. Collapse
+  // duplicate offers from multiple bays and keep the flight pin untouched.
+  Chart.workOrders = function (game) {
+    const orders = [], offered = new Set();
+    if (!G.Jobs || !game.factories?.length) return orders;
+    const add = (point, label, detail, order) => {
+      orders.push({ id: "job", point, label, detail, order, disabled: !order, tracked: false,
+        symbol: order ? "+" : "▣", color: order ? "#ffbb6a" : "#aceadd",
+        distance: units(Math.hypot(point.x - game.player.x, point.y - game.player.y)), bearing: bearing(game.player, point) });
+    };
+    game.factories.forEach((factory, index) => {
+      const jobs = G.Jobs.describe(game, factory);
+      for (const bot of jobs.bots) {
+        if (bot.job) add(bot, bot.name + " / F" + (index + 1), bot.state + " · " + bot.job);
+      }
+      if (jobs.last?.state === "blocked") add(jobs.last, "Blocked", jobs.last.note);
+      if (!game.player.nearBase) return;
+      for (const job of jobs.available) {
+        if (offered.size >= 3 || offered.has(job.id)) continue;
+        offered.add(job.id);
+        const work = job.id.startsWith("bend-") ? "bend" : "seam";
+        add(job, "Assign " + work, "Factory " + (index + 1) + " · " + job.detail.split(" · ").at(-1),
+          { factory, id: job.id, name: job.name });
+      }
+    });
+    return orders;
+  };
+
+  function select(game, { id, hull, order }) {
+    if (order) {
+      if (!game.player.nearBase || !G.Jobs.assign(game, order.factory, order.id)) return;
+      G.Save.save(game);
+      populate(game);
+      draw(game);
+      ui.heading.textContent = "Assigned · " + order.name;
+      return;
+    }
     Chart.toggle(game);
-    game.pinSite(id === game.mission.pin ? null : id);
+    if (hull) G.Expedition.track(game, id, hull);
+    else game.pinSite(id === game.mission.pin ? null : id);
+  }
+
+  // The tracked mark or the newest call closes in once, then rests on the
+  // brackets already drawn on the chart. Reduced motion shows only the latter.
+  function acquire(game) {
+    const t = targets.find(isFresh) || targets.find(t => t.tracked);
+    ui.lock.classList.remove("closing");
+    ui.readout.textContent = t ? t.label.toUpperCase() + "  " + t.bearing + "  " + t.distance : "";
+    ui.readout.style.color = t ? t.color : "";
+    if (!t || G.DEV.reducedMotion) return;
+    const { clientWidth: width, clientHeight: height } = ui.plot;
+    const { x, y } = Chart.camera(game, width, height, globalView).worldToScreen(t.point.x, t.point.y, width, height);
+    if (x < 10 || y < 10 || x > width - 10 || y > height - 10) return;
+    ui.lock.style.cssText = "left:" + x + "px;top:" + y + "px;color:" + t.color;
+    void ui.lock.offsetWidth;
+    ui.lock.classList.add("closing");
+  }
+
+  const states = {
+    tow: ["◇", "In tow · Bring to BASE"],
+    stored: ["◈", "Charger stored"],
+    online: ["◉", "Charger online"],
+  };
+  function populateLog(game, log) {
+    ui.log.hidden = !log.length;
+    ui.log.replaceChildren();
+    if (!log.length) return;
+    const title = document.createElement("strong"), rows = document.createElement("ul");
+    title.textContent = "Hulls recovered";
+    for (const h of log) {
+      const row = document.createElement("li"), [symbol, detail] = states[h.state];
+      row.dataset.state = h.state;
+      row.innerHTML = '<span aria-hidden="true"></span><b></b><small></small>';
+      row.querySelector("span").textContent = symbol;
+      row.querySelector("b").textContent = h.name;
+      row.querySelector("small").textContent = h.state !== "stored" ? detail :
+        detail + (game.mission.rescued ? " · Needs Factory" : " · Needs 04");
+      rows.append(row);
+    }
+    ui.log.append(title, rows);
   }
 
   function populate(game) {
     const info = Chart.describe(game);
-    targets = info.points;
+    targets = globalView ? info.points : info.points.concat(Chart.workOrders(game));
     ui.dialog.style.setProperty("--region", G.Regions.light(game.world, game.player.x, game.player.y).glow);
     ui.title.textContent = info.title;
     ui.location.textContent = info.location;
@@ -426,18 +552,21 @@
       const row = document.createElement("button");
       row.type = "button";
       row.dataset.site = t.id;
+      if (t.hull) row.dataset.hull = t.hull;
+      if (isFresh(t)) row.classList.add("fresh");
       row.style.setProperty("--signal", t.color);
       row.disabled = t.disabled;
       row.setAttribute("aria-pressed", String(t.tracked));
-      if (!t.disabled) row.title = t.tracked ? "Stop tracking " + t.label : "Track " + t.label;
+      if (!t.disabled) row.title = t.order ? t.label : t.tracked ? "Stop tracking " + t.label : "Track " + t.label;
       row.innerHTML = '<span class="plot-symbol" aria-hidden="true"></span><strong></strong><b></b><small></small>';
       row.querySelector(".plot-symbol").textContent = t.symbol;
       row.querySelector("strong").textContent = t.label;
-      row.querySelector("b").textContent = t.distance;
+      row.querySelector("b").textContent = t.bearing + " " + t.distance;
       row.querySelector("small").textContent = t.detail;
-      row.addEventListener("click", () => select(game, t.id));
+      row.addEventListener("click", () => select(game, t));
       ui.sites.append(row);
     }
+    populateLog(game, info.log);
   }
 
   Chart.toggle = function (game) {
@@ -450,11 +579,16 @@
       return;
     }
     Chart.record(game);
+    // Mark a call received since the last look at the map, once.
+    const last = game.mission.heardIds?.at(-1), survey = surveys.get(game);
+    fresh = last !== survey.seen ? last : null;
+    survey.seen = last;
     texture = terrain(game);
     populate(game);
     ui.dialog.showModal();
     ui.close.focus({ preventScroll: true });
     draw(game);
+    acquire(game);
   };
 
   Chart.init = function (game) {
@@ -476,15 +610,20 @@
               <button id="survey-local" aria-pressed="true">Local</button>
               <button id="survey-disc" aria-pressed="false">Whole disc</button>
             </div>
-            <canvas id="survey-plot" aria-label="Surveyed tunnels, flight path and heading"></canvas>
+            <div id="survey-scope">
+              <canvas id="survey-plot" aria-label="Surveyed tunnels, flight path and heading"></canvas>
+              <div id="survey-lock" aria-hidden="true"></div>
+              <div id="survey-readout" aria-hidden="true"></div>
+            </div>
           </div>
           <section aria-labelledby="survey-heading">
             <strong id="survey-heading"></strong>
             <div id="survey-sites"></div>
+            <div id="survey-log" hidden></div>
           </section>
         </div>
       </dialog>`);
-    for (const part of ["close", "title", "location", "heading", "plot", "sites", "local", "disc"]) {
+    for (const part of ["close", "title", "location", "heading", "plot", "sites", "local", "disc", "lock", "readout", "log"]) {
       ui[part] = document.getElementById("survey-" + part);
     }
     ui.dialog = document.getElementById("survey");
@@ -500,7 +639,9 @@
         globalView = button === ui.disc;
         ui.local.setAttribute("aria-pressed", String(!globalView));
         ui.disc.setAttribute("aria-pressed", String(globalView));
+        populate(game);
         draw(game);
+        acquire(game);
       });
     }
     ui.plot.addEventListener("click", e => {
@@ -508,7 +649,7 @@
       const distance = t => Math.hypot(e.offsetX - t.x - t.w / 2, e.offsetY - t.y - t.h / 2);
       const hit = hits.filter(t => e.offsetX >= t.x && e.offsetX <= t.x + t.w && e.offsetY >= t.y && e.offsetY <= t.y + t.h)
         .sort((a, b) => distance(a) - distance(b))[0];
-      if (hit) select(game, hit.id);
+      if (hit) select(game, hit.target);
     });
     // Capture map keystrokes before the ship's keyboard listener can see them.
     window.addEventListener("keydown", e => {

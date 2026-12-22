@@ -915,3 +915,441 @@ button:focus-visible, input:focus-visible {
   #modal-list { gap: 6px; }
   .upg, .toggle { padding: 10px; }
 }
+
+/* b41 chart */
+/* Survey chart instruments. Loads after styles.css, which owns the dialog. */
+#survey-scope {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Fine corners frame the scope without boxing in the terrain. */
+#survey-scope::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  --edge-ink: color-mix(in srgb, var(--region) 55%, transparent);
+  background:
+    linear-gradient(var(--edge-ink) 0 0) 0 0 / 16px 1px,
+    linear-gradient(var(--edge-ink) 0 0) 0 0 / 1px 16px,
+    linear-gradient(var(--edge-ink) 0 0) 100% 0 / 16px 1px,
+    linear-gradient(var(--edge-ink) 0 0) 100% 0 / 1px 16px,
+    linear-gradient(var(--edge-ink) 0 0) 0 100% / 16px 1px,
+    linear-gradient(var(--edge-ink) 0 0) 0 100% / 1px 16px,
+    linear-gradient(var(--edge-ink) 0 0) 100% 100% / 16px 1px,
+    linear-gradient(var(--edge-ink) 0 0) 100% 100% / 1px 16px;
+  background-repeat: no-repeat;
+}
+#survey-readout {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  pointer-events: none;
+  white-space: pre;
+  font-size: 12px;
+  letter-spacing: .06em;
+  text-shadow: 0 0 3px #05070b, 0 0 3px #05070b;
+}
+
+/* The canvas keeps the resting brackets. This pair only plays the approach. */
+#survey-lock {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(currentColor 0 0) 0 0 / 5px 1px,
+    linear-gradient(currentColor 0 0) 0 0 / 1px 5px,
+    linear-gradient(currentColor 0 0) 100% 0 / 5px 1px,
+    linear-gradient(currentColor 0 0) 100% 0 / 1px 5px,
+    linear-gradient(currentColor 0 0) 0 100% / 5px 1px,
+    linear-gradient(currentColor 0 0) 0 100% / 1px 5px,
+    linear-gradient(currentColor 0 0) 100% 100% / 5px 1px,
+    linear-gradient(currentColor 0 0) 100% 100% / 1px 5px;
+  background-repeat: no-repeat;
+}
+#survey-lock::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  opacity: 0;
+  background:
+    linear-gradient(currentColor 0 0) 50% 0 / 1px 6px,
+    linear-gradient(currentColor 0 0) 50% 100% / 1px 6px,
+    linear-gradient(currentColor 0 0) 0 50% / 6px 1px,
+    linear-gradient(currentColor 0 0) 100% 50% / 6px 1px;
+  background-repeat: no-repeat;
+}
+#survey-lock.closing { animation: survey-close-in .95s cubic-bezier(.16, 1, .3, 1); }
+#survey-lock.closing::after { animation: survey-range-ticks .95s linear; }
+@keyframes survey-close-in {
+  0% { width: 92px; height: 92px; margin: -46px 0 0 -46px; opacity: 0; }
+  15% { opacity: .9; }
+  60% { width: 28px; height: 28px; margin: -14px 0 0 -14px; opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes survey-range-ticks {
+  0%, 42% { opacity: 0; }
+  52%, 74% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+#survey-sites button { border-radius: 2px; }
+#survey-sites button.fresh small::before {
+  content: "NEW · ";
+  color: var(--signal);
+  font-weight: bold;
+}
+#survey-log { margin-top: 18px; }
+#survey-log strong { color: #dce2ec; letter-spacing: .08em; }
+#survey-log ul { list-style: none; margin: 8px 0 0; padding: 0; }
+#survey-log li {
+  display: grid;
+  grid-template-columns: 1.4em auto 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-top: 1px solid #2d333c;
+  color: #ffc56b;
+}
+#survey-log li[data-state=tow] { color: #79e7ce; }
+#survey-log small { font-size: .9em; text-align: right; color: #b3becf; }
+
+/* A full call log scrolls below the chart and leaves the plot usable. */
+@media (max-width: 655px) and (orientation: portrait), (max-width: 500px) {
+  #survey-body { grid-template-rows: minmax(180px, 1fr) minmax(0, auto); }
+  #survey section { max-height: 42dvh; }
+  #survey-readout { top: 9px; left: 11px; font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #survey-lock.closing, #survey-lock.closing::after { animation: none; }
+}
+
+/* b41 dock */
+/* The CORE dock. Everything is scoped to the card so rim shops keep their look. */
+#modal-card.dock {
+  --amber: #ffb756;
+  --signal: #7ceadd;
+  --paper: #ffedd1;
+  --quiet: #d6b48c;
+  --hair: #4d3319;
+  --warn: #ffad8d;
+  width: min(100%, 52rem);
+  /* A fixed height keeps the three tabs under the same thumb. */
+  height: min(100%, 52rem);
+  background: #100b07;
+  border: 1px solid #7a4818;
+  border-top: 2px solid var(--amber);
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.dock #modal-head {
+  background: linear-gradient(100deg, #2a1809, #120c07 75%);
+  border-color: var(--hair);
+}
+.dock #modal-sub { min-height: 1.35em; color: #e9c79c; }
+.dock #modal-bank:not([hidden]) { border-color: var(--hair); }
+.dock #modal-bank strong { color: inherit; }
+.dock #modal-tabs { padding-top: 0; gap: 0; border-bottom: 1px solid var(--hair); }
+.dock .tab { border-bottom-color: transparent; font-size: clamp(13px, 1vw, 16px); min-height: 46px; }
+.dock .tab.active { color: var(--amber); border-color: var(--amber); }
+.dock #modal-list { flex: 1; gap: 0; padding-top: 0; }
+
+.dock button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.dock h2, .dock h3, .dock h4, .dock p { margin: 0; }
+.dock h2 { font-size: clamp(19px, 1.7vw, 25px); line-height: 1.2; color: var(--paper); margin: 5px 0 7px; }
+.dock .dock-title { margin: 6px 0 12px; }
+.dock p { font-size: var(--body-size); line-height: 1.42; color: var(--quiet); }
+.dock-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- instruments ---------- */
+.dock-scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--space);
+  align-items: center;
+  padding: var(--space) 0 calc(var(--space) * .6);
+}
+.dock-scope {
+  display: block;
+  width: 100%;
+  height: auto;
+  background:
+    linear-gradient(#ffb75610 1px, transparent 1px) 0 0 / 100% 24px,
+    linear-gradient(90deg, #ffb75610 1px, transparent 1px) 0 0 / 24px 100%,
+    #090705;
+  font-family: inherit;
+}
+.dock-scope text { font-size: 11.6px; }
+.dock-scope .name { font-size: 13.5px; font-weight: bold; }
+.dock-tag {
+  font-size: var(--body-size);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+.dock-tapes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px var(--space); }
+.dock-tapes.compact { margin-top: 10px; max-width: 26em; }
+.dock-tape { display: grid; gap: 3px; align-content: start; }
+.dock-tape span { font-size: var(--body-size); color: var(--quiet); }
+.dock-tape strong { font-size: var(--title-size); color: var(--paper); white-space: nowrap; }
+.dock-tape i {
+  position: relative;
+  display: block;
+  height: 9px;
+  border-bottom: 1px solid #7b572f;
+  background: repeating-linear-gradient(90deg, #7b572f 0 1px, transparent 1px 10%) 0 100% / 100% 4px no-repeat;
+}
+.dock-tape i b {
+  display: block;
+  height: 5px;
+  max-width: 100%;
+  background: var(--amber);
+  border-right: 2px solid var(--paper);
+  transition: width .25s ease-out;
+}
+.dock-tape.signal i b { background: var(--signal); }
+.dock .dock-caption { padding: 9px 0; }
+
+/* ---------- lists ---------- */
+.dock-section { padding-top: 14px; }
+.dock-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--body-size);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.dock-section h3 i { flex: 1; height: 5px; border: solid var(--hair); border-width: 1px 1px 0 0; margin-top: 5px; }
+.dock-section h3 small { font-size: .92em; font-weight: normal; letter-spacing: 0; text-transform: none; color: var(--quiet); }
+.dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space);
+  padding: 13px 0;
+  border-bottom: 1px solid #33220f;
+}
+.dock-row:last-child { border-bottom: 0; }
+.dock-row.project { padding-left: 12px; border-left: 2px solid var(--signal); margin-top: 9px; }
+.dock-row.working { padding-left: 12px; border-left: 2px solid var(--signal); }
+.dock-main { flex: 1; min-width: 0; }
+.dock-row h4 { font-size: var(--title-size); line-height: 1.3; color: var(--paper); }
+.dock-row h4 small { font-size: .8em; font-weight: normal; color: #eab678; margin-left: .35em; white-space: nowrap; }
+.dock-row p { margin-top: 3px; white-space: pre-line; }
+.dock .dock-note { color: #b9dcd3; }
+.dock .dock-note.warn { color: var(--warn); }
+.dock-deltas { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 6px; font-size: var(--body-size); color: var(--paper); }
+.dock-deltas > span { white-space: nowrap; }
+.dock-deltas b { font-weight: normal; color: var(--quiet); }
+.dock-deltas i { font-style: normal; color: #b08a5e; }
+.dock-deltas em { font-style: normal; font-weight: bold; color: var(--signal); }
+
+.dock-side { flex: none; max-width: 46%; display: grid; gap: 10px; justify-items: end; }
+.dock-buy { display: grid; gap: 6px; justify-items: end; }
+.dock-price { display: flex; gap: .85em; font-weight: bold; font-size: max(15px, var(--title-size)); white-space: nowrap; }
+.dock-price i { font-style: normal; }
+.dock-price .insufficient { color: var(--warn); }
+.dock-pair { display: flex; gap: 8px; align-items: center; }
+.dock-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 15px;
+  border: 1px solid #a06a2f;
+  border-radius: 3px;
+  background: #1d1208;
+  color: var(--amber);
+  font-family: inherit;
+  font-size: var(--body-size);
+  font-weight: bold;
+  line-height: 1.3;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dock-btn.primary { background: var(--amber); border-color: var(--amber); color: #1d1104; }
+.dock-btn.primary:disabled {
+  background: transparent;
+  border: 1px dashed #7d5a37;
+  color: var(--warn);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  cursor: default;
+}
+.dock-btn[aria-pressed=true] { background: #113d38; border-color: var(--signal); color: #c4fff6; }
+.dock-switch { display: flex; }
+.dock-switch .dock-btn { border-radius: 0; min-width: 50px; padding-inline: 10px; }
+.dock-switch small { display: block; font-size: .88em; font-weight: normal; }
+.dock-fitted { display: grid; justify-items: end; }
+.dock-side .dock-caption { padding: 5px 0 0; }
+.dock-switch .dock-btn + .dock-btn { margin-left: -1px; }
+.dock-switch .dock-btn[aria-pressed=true] { position: relative; z-index: 1; }
+.dock-state { font-size: var(--body-size); color: var(--quiet); padding: 6px 0; text-align: right; }
+.dock-state.on { color: var(--signal); }
+.dock-back { padding-top: 10px; }
+.dock-back .dock-btn { border-color: transparent; background: none; padding-left: 0; }
+@media (hover: hover) {
+  .dock-btn:enabled:hover { border-color: var(--paper); filter: brightness(1.14); }
+}
+.dock-btn:enabled:active { filter: brightness(.85); }
+
+@media (max-width: 599px) {
+  .dock-scene { grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
+  .dock-scope { max-width: 420px; margin: auto; }
+  .dock-row { flex-direction: column; align-items: stretch; gap: 9px; }
+  .dock-side { max-width: none; justify-items: stretch; }
+  /* The cyan rule marks the project. Bring its price above the fold. */
+  .dock-section:has(.project) h3 { display: none; }
+  .dock-side > .dock-state { text-align: left; padding: 0; }
+  .dock-side > .dock-btn { justify-self: start; min-width: 7.5em; }
+  .dock-buy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .dock-buy .dock-btn { flex: 0 1 auto; }
+  .dock-switch .dock-btn { flex: 1; }
+  .dock-fitted { justify-items: stretch; }
+}
+@media (max-height: 480px) {
+  .dock .tab { min-height: 44px; }
+  .dock-scope { max-width: 330px; }
+}
+
+/* ---------- lead-ins ---------- */
+@keyframes dock-line { from { stroke-dashoffset: 1; } }
+@keyframes dock-read { from { clip-path: inset(0 100% 0 0); } }
+@keyframes dock-changed { from { color: #06211d; background: var(--signal); } }
+.dock-scope .lead path:first-child { stroke-dasharray: 1; }
+.arrive .lead path:first-child { animation: dock-line .24s calc(var(--n) * 45ms) ease-out backwards; }
+.arrive .read { animation: dock-read .2s calc(.13s + var(--n) * 45ms) steps(9) backwards; }
+.arrive .dock-scene h2 { animation: dock-read .24s steps(14) backwards; }
+.dock-tape .changed { animation: dock-changed .6s ease-out; }
+.dock-scope .read-head { opacity: 0; }
+.arrive .read-head { animation: dock-scan .34s .04s ease-out; }
+.arrive .motor { animation: dock-ignite .28s .2s ease-out backwards; }
+.arrive .dock-tape i b { transform-origin: left; animation: dock-fill .32s .09s ease-out backwards; }
+.dock #modal-sub.confirm {
+  background: linear-gradient(103deg, transparent 15%, #78f5d82e, transparent 85%) no-repeat;
+  background-size: 26% 100%;
+  animation: dock-receipt .44s ease-out;
+  background-position: 140% 0;
+}
+@keyframes dock-receipt { from { background-position: -40% 0; } }
+@keyframes dock-fill { from { transform: scaleX(0); } }
+@keyframes dock-scan {
+  from { transform: translateY(0); opacity: 0; }
+  18%, 75% { opacity: .85; }
+  to { transform: translateY(73px); opacity: 0; }
+}
+@keyframes dock-ignite { from { opacity: .05; } 58% { filter: brightness(1.7); } }
+@media (prefers-reduced-motion: reduce) {
+  .dock *, .dock { animation: none !important; transition: none !important; }
+}
+
+/* b41 avionics */
+/* In-flight instruments for the centre-out campaign.
+   Only that profile creates #btn-map, so rim, practice and dev keep their look.
+   State filters use :where() so every rule here has the same weight.
+   Paint only: sizes, positions and touch targets still belong to styles.css. */
+body:has(#btn-map) :is(#instruments, #objective:where(:not(:empty)), #range:where(:not([hidden])), #signal,
+  #prompt, #toast, #btn-help, #btn-settings, #btn-map, #btn-build) {
+  --ink: #d98435;
+  --plate: #0d0906eb;
+  --arm: 8px;
+  --rule: 1px;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  /* Four corners. The open sides keep the frame out of the way of the flight. */
+  background:
+    linear-gradient(var(--ink) 0 0) 0 0 / var(--arm) var(--rule),
+    linear-gradient(var(--ink) 0 0) 0 0 / var(--rule) var(--arm),
+    linear-gradient(var(--ink) 0 0) 100% 0 / var(--arm) var(--rule),
+    linear-gradient(var(--ink) 0 0) 100% 0 / var(--rule) var(--arm),
+    linear-gradient(var(--ink) 0 0) 0 100% / var(--arm) var(--rule),
+    linear-gradient(var(--ink) 0 0) 0 100% / var(--rule) var(--arm),
+    linear-gradient(var(--ink) 0 0) 100% 100% / var(--arm) var(--rule),
+    linear-gradient(var(--ink) 0 0) 100% 100% / var(--rule) var(--arm),
+    var(--plate);
+  background-repeat: no-repeat;
+  background-origin: border-box;
+}
+
+/* Cargo and bank read as one instrument with a scale line between them. */
+body:has(#btn-map) #instruments { --arm: 11px; color: #ffe9c6; }
+body:has(#btn-map) #hud-bank { border-top-color: #8a552680; }
+body:has(#btn-map) #distance { color: #f0cda0; border-color: #8a552680; }
+body:has(#btn-map) .readings svg { stroke-linecap: square; stroke-linejoin: miter; }
+
+/* Lines of text carry one solid edge, in the colour of whoever is speaking. */
+body:has(#btn-map) :is(#objective:where(:not(:empty)), #range:where(:not([hidden]))) {
+  --ink: #b06a2a;
+  --arm: 6px;
+  border-left: 3px solid var(--bright);
+  color: #ffeccb;
+}
+body:has(#btn-map) #range.danger {
+  --ink: #ff9674;
+  border-left-color: #ff9674;
+  color: #ffb499;
+}
+body:has(#btn-map) #signal {
+  --ink: #79e7ce;
+  --plate: #0a1613f0;
+  border-left: 3px solid #79e7ce;
+  color: #fff0d6;
+}
+body:has(#btn-map) #signal strong { color: #a5f3de; letter-spacing: .1em; }
+body:has(#btn-map) #prompt { --ink: #ffe2a6; --arm: 6px; color: #ffeccb; }
+body:has(#btn-map) #toast { --ink: #b06a2a; color: #ffd9a6; }
+
+/* Controls share the bracket and fill in only when touched. */
+body:has(#btn-map) :is(#btn-help, #btn-settings, #btn-map) { color: #ffb163; }
+body:has(#btn-map) #btn-build { --ink: var(--bright); --arm: 12px; color: #ffc98d; }
+body:has(#btn-map) :is(#instruments, #btn-help, #btn-settings, #btn-map, #btn-build):focus-visible {
+  --ink: #ffe2a6;
+}
+@media (hover: hover) {
+  body:has(#btn-map) :is(#instruments, #btn-help, #btn-settings, #btn-map, #btn-build):hover {
+    --ink: #ffe2a6;
+    --plate: #2b1908f2;
+    color: #fff0d6;
+  }
+}
+body:has(#btn-map) :is(#instruments, #btn-help, #btn-settings, #btn-map, #btn-build):active {
+  --ink: #ffe2a6;
+  --plate: #47290e;
+}
+
+/* One-shots. Each runs when its message arrives, then the frame holds still.
+   styles.css cancels all of them under .reduced-motion. */
+@keyframes avionics-open {
+  from { border-left-color: #fff4da; background-color: #31362e; }
+  to { background-color: var(--plate); }
+}
+@keyframes avionics-caution {
+  0%, 40% { background-color: #6d2413; }
+  20%, 100% { background-color: #0d0906eb; }
+}
+body:has(#btn-map) :is(#objective:where(:not(:empty)), #signal) { animation: avionics-open .22s steps(8, end); }
+body:has(#btn-map) #range.danger { animation: avionics-caution .6s steps(1, end); }
+
+@media (max-width: 599px) {
+  body:has(#btn-map) :is(#instruments, #btn-build) { --arm: 8px; }
+}
+@media (max-width: 375px) {
+  body:has(#btn-map) :is(#objective:where(:not(:empty)), #range:where(:not([hidden])), #prompt) { --arm: 4px; }
+}
+@media (forced-colors: active) {
+  body:has(#btn-map) :is(#instruments, #btn-help, #btn-settings, #btn-map, #btn-build) { border-color: ButtonBorder; }
+}

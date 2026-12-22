@@ -4,7 +4,7 @@
 
 [Roadmap](../ROADMAP.md) · [Full campaign](GAME_DESIGN.md) · [World research](CENTRE_OUT_RESEARCH.md) · [Observation sheet](PLAYTEST.md)
 
-For the proposed replacement for the b40 workshop, see the [upgrade review](BASE_AND_PROGRESSION.md) and [interactive dock study](dock-study.html).
+Use the [b41 dock, motion and progression notes](B41_DOCK_AND_FLIGHT.md) for the current build. The [upgrade review](BASE_AND_PROGRESSION.md) records the earlier design decisions and proposed experiments.
 
 ## Assignment
 
@@ -108,9 +108,9 @@ The full disc has a radius of 4,000u. Place BASE and the fresh pilot at `(0, 0)`
 | Search sector | A 48u open pocket 376–404u from home lies on the way to 04 | Leave it quiet. The pilot may turn or rest here. The pocket offers no power or resources. |
 | Crystal branch | 414–428 out on the opposite side, three tapered deposits aimed back at home | Lead to a remaining cut after the first haul. Preserve actual depletion. Give bots no access to the reserved budget. |
 | Rescue | 590–634 out, on a seeded southeast or southwest bearing. Clear an inner pocket of radius 44. Glass extends to 60. | First reception at 340u, direct contact at 135u. The beam, hull and link all respect intact glass. Approach within 25 after drilling to collect 04. |
-| Optional salvage | 12 wrecks in the original disc and 16 in the outer belt | After rescue, receive a call within 480u of an eligible wreck. Keep its location. Combine salvage and a Factory to bring the charger online. |
+| Optional salvage | 12 wrecks in the original disc and 16 in the outer belt | After rescue, receive a call within 480u of an eligible wreck. Keep its location. Tow the charger home. A Factory powers the original site. |
 
-The [world generator](../js/world.js) blends geology, independent material fields, a warped transition and a directional fault. The wider world is available to explore in b40. Its later mechanical problems are design targets. Keep the basin warm and broad, the galleries crystalline and irregular, freight routes parallel, thermal rock split along a fault, and the outer workings dense with unexpected quiet spaces. A region earns its place when a pilot chooses to change direction, speed or tool there.
+The [world generator](../js/world.js) blends geology, independent material fields, a warped transition and a directional fault. The wider world is available to explore in b41. Its later mechanical problems are design targets. Keep the basin warm and broad, the galleries crystalline and irregular, freight routes parallel, thermal rock split along a fault, and the outer workings dense with unexpected quiet spaces. A region earns its place when a pilot chooses to change direction, speed or tool there.
 
 ### Permissions and failure cases
 
@@ -203,7 +203,7 @@ A load of 248 fits the initial 300-unit hold. Credit the hold on contact. Loose 
 | Cockpit | Resource symbols and amounts, compact distance in flight, the second inventory at home | Open the totals for a named breakdown, capacity and battery. Keep one main objective. |
 | Bearings | A chosen destination with its name. Home Navigator adds time and one automatic bearing. | Preserve the silhouette and immediate cutter contact. Keep markers clear of MAP and radio text. |
 | Survey | Region heading, distance in the form 105u from home, local or whole disc, pilot heading and a half-opacity trail | Let the player choose a destination and stop tracking it. Show what can be done at each site. |
-| BASE | A sharp bank, Ship, Structures and a Shipyard tab after purchase | Lead with the earned action. First upgrade under Ship, yard under Structures, drill under Shipyard. Distinguish missing funds, blocked pad, installed and undiscovered. Never round up to an affordable price. |
+| BASE | A visible bank and three tabs for Expedition, Ship and Station | Offer the whole yard and drill project in Expedition. Show cost, shortfall, power and what each purchase leaves. Let a pilot refit for free in Ship, then assign a helper in Station. |
 | Tow | Exact loss, remaining resources, permanent equipment, 04's waiting status and where the pilot returns | Cancel is the safe default. Never bind the confirmation to a held steering key. |
 | Settings and pause | Sound, Light haze, Chromatic aberration and motion options. Clear separation of the two campaigns, practice and reset | Switching worlds saves first. Practice never touches either campaign. Reset affects only the active slot and needs confirmation. |
 | Final dock | Occupied 04 socket and a longer-range wreck search, followed by free flight | Save completion once. Provide a way to review missed messages in the public demo. |

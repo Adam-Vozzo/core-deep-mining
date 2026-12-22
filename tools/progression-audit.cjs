@@ -47,11 +47,10 @@ function opening(seed, cargo) {
   if (!g.buyUpgrade("laserPower") || (cargo && !g.buyUpgrade("cargo"))) throw Error("Starter purchase failed");
   mine();
   const result = { bank: Math.floor(s.minerals), crystals: Math.floor(s.crystals), trips: 1 };
-  if (!g.buyUpgrade("shipyard")) throw Error("Shipyard unaffordable");
-  if (!g.buyAugment("plasmaDrill")) {
+  if (!g.buyDrillProject()) {
     mine();
     result.trips++;
-    if (!g.buyAugment("plasmaDrill")) throw Error("Drill unaffordable");
+    if (!g.buyDrillProject()) throw Error("Drill unaffordable");
   }
   result.spare = Math.floor(s.minerals);
   function rescue() {
@@ -75,29 +74,34 @@ console.table(seeds.map(seed => {
   }
   const scanner = opening(seed, false);
   row.scannerCharge = scanner.g.buyAugment("veinScanner") ? scanner.rescue() : "unaffordable";
+  if (row.scannerCharge !== "unaffordable") {
+    const stored = opening(seed, false);
+    if (!stored.g.buyAugment("veinScanner") || !stored.g.setEquipment("veinScanner", 0)) throw Error("Refit failed");
+    row.storedCharge = stored.rescue();
+    if (row.storedCharge !== row.charge) throw Error("Stored scanner changed the return on " + seed);
+  }
   return row;
 }));
 
-// Same terrain, pad, factory RNG and simulation time. Compare production
-// without charging either fixture for the test configuration.
-function factory(seed, level) {
-  const g = fresh(seed);
-  const f = new G.Factory(64, 0, 555);
-  g.world.clearCircle(f.x, f.y, 22);
-  f.levels.botPower = level;
-  let last = 0;
-  for (let i = 0; i < 600 * 60; i++) {
-    const before = g.state.minerals;
-    f.update(dt, g);
-    if (before !== g.state.minerals) last = Math.round((i + 1) * dt);
-  }
-  const { minerals, crystals, catalyst } = g.state;
-  return { minerals, crystals, catalyst, last, rock: Buffer.from(g.world.density.buffer) };
-}
-console.log("Ten active minutes per factory. Last mineral delivery in seconds.");
+console.log("First suggested job after rescue, including assembly and the return leg.");
 console.table([42, 101, 1755].map(seed => {
-  const base = factory(seed, 0), max = factory(seed, 5);
-  const sameBank = ["minerals", "crystals", "catalyst"].every(key => base[key] === max[key]);
-  return { seed, stock: Math.floor(base.minerals), drillsV: Math.floor(max.minerals),
-    last: base.last, sameBank, sameRock: base.rock.equals(max.rock) };
+  const { g, rescue } = opening(seed, false);
+  rescue();
+  g.input.reset();
+  for (let i = 0; i < 180; i++) g.simulate(dt, false);
+  if (!g.mission.rescued || !g.buyUpgrade("factory")) throw Error("Factory unavailable on " + seed);
+  const f = g.factories[0], options = G.Jobs.describe(g, f);
+  const job = options.available[0];
+  if (!job) return { seed, reason: options.detail };
+  if (!G.Jobs.assign(g, f, job.id)) throw Error("Could not assign " + job.id);
+  const before = g.state.minerals;
+  for (let s = 1; s <= 180; s++) {
+    for (let frame = 0; frame < 60; frame++) g.simulate(dt, false);
+    const status = G.Jobs.describe(g, f);
+    if (status.active) continue;
+    const receipt = status.last;
+    if (Math.abs(g.state.minerals - before - receipt.m) > .001) throw Error("Receipt mismatch on " + seed);
+    return { seed, job: job.name, seconds: s, loads: receipt.loads, minerals: Math.round(receipt.m), reason: receipt.note };
+  }
+  throw Error("Job did not finish within 180 seconds on " + seed);
 }));

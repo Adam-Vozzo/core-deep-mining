@@ -13,7 +13,8 @@
       catalyst: 0,
       yieldMult: 1,
       ascends: 0,
-      augments: {},
+      augments: {}, // owned levels
+      active: {}, // refits below the owned level. Missing means fully active (including b40 saves).
       unlocked: {}, // special augments discovered by salvaging wrecks
       levels: {
         laserPower: 0,
@@ -67,7 +68,7 @@
     let laserPower = CFG.laser.power0 * (1 + 0.14 * L.laserPower) * D.mining;
     if (owns("laserStrength")) laserPower *= 1.5;
     if (owns("overdrive")) laserPower *= 2;
-    const scanLvl = Economy.augmentLevel(state, "veinScanner");
+    const scanLvl = Economy.activeLevel(state, "veinScanner");
     return {
       influence: I,
       sqrtI: sI,
@@ -129,47 +130,68 @@
     state.catalyst -= cost.catalyst || 0;
   };
 
+  // All valid per-factory levels, including retired ones kept in older saves.
   Economy.FACTORY_UPGRADES = ["botBay", "botRange", "botPower", "botCapacity"];
+  // No longer sold. The stock pulse already clears any cell it hits.
+  Economy.SUSPENDED_UPGRADES = ["botPower"];
+
+  // Display order for equipment. Ship upgrades and augments both name a group.
+  Economy.EQUIPMENT_GROUPS = [
+    { id: "cutter", name: "Cutter" },
+    { id: "cargo", name: "Cargo" },
+    { id: "power", name: "Power" },
+    { id: "flight", name: "Flight" },
+    { id: "survey", name: "Survey" },
+  ];
+
+  const draw = CFG.augmentDrain;
+  const trickle = CFG.player.energyRecharge * CFG.player.rechargerFrac;
 
   // One-time, non-scaling augments researched & installed at the Shipyard.
   // `special` augments stay hidden until their wreck is salvaged (unlocked).
+  // `switchable` equipment changes control or draws power, so it can be stored.
   Economy.AUGMENTS = [
-    { id: "compass", name: "Wreck Compass", desc: "Points to the nearest unsalvaged wreck.", cost: { minerals: 120, crystals: 4 } },
-    { id: "resonance", name: "Resonance Scanner", desc: "A second needle that points toward the nearest Catalyst vein.", cost: { minerals: 300, crystals: 10, catalyst: 3 } },
-    { id: "reserveCells", name: "Reserve Cells", desc: "+40% energy capacity.", cost: { minerals: 220, crystals: 8 } },
-    { id: "hullPlating", name: "Hull Plating", desc: "Bore through solid rock far faster (less slowdown inside terrain).", cost: { minerals: 260, crystals: 6 } },
-    { id: "tractor", name: "Tractor Beam", desc: "Pull loose ore into your hold from twice the usual distance.", cost: { minerals: 180, crystals: 5 } },
-    { id: "recharger", name: "Recharger", desc: "Slowly recharges your energy even away from base.", cost: { minerals: 280, crystals: 8 } },
-    { id: "speed", name: "Afterburners", desc: "+30% ship speed and acceleration.", cost: { minerals: 200, crystals: 6 } },
-    { id: "laserStrength", name: "Beam Amplifier", desc: "A thicker, stronger mining beam (+50% laser power).", cost: { minerals: 240, crystals: 7 } },
+    { id: "compass", group: "survey", switchable: true, name: "Wreck Compass", desc: (G.outward ? "Points to the nearest wreck whose distress call you have heard." : "Points to the nearest unsalvaged wreck.") + " Draws " + draw.compass + " power/s.", cost: { minerals: 120, crystals: 4 } },
+    { id: "resonance", group: "survey", switchable: true, name: "Resonance Scanner", desc: "Adds a needle toward the nearest Catalyst vein. Draws " + draw.resonance + " power/s.", cost: { minerals: 300, crystals: 10, catalyst: 3 } },
+    { id: "reserveCells", group: "power", name: "Reserve Cells", desc: "+40% energy capacity.", cost: { minerals: 220, crystals: 8 } },
+    { id: "hullPlating", group: "flight", name: "Hull Plating", desc: "Back out of ordinary rubble with 3.5× the thrust. Rock still slows the ship.", cost: { minerals: 260, crystals: 6 } },
+    { id: "tractor", group: "cargo", name: "Tractor Beam", desc: "Pull loose ore into your hold from twice the usual distance.", cost: { minerals: 180, crystals: 5 } },
+    { id: "recharger", group: "power", name: "Recharger", desc: "Recovers " + trickle.toFixed(1) + " charge/s anywhere. Thrust, cutting and active equipment use it first.", cost: { minerals: 280, crystals: 8 } },
+    { id: "speed", group: "flight", name: "Afterburners", desc: "+30% ship speed and acceleration.", cost: { minerals: 200, crystals: 6 } },
+    { id: "laserStrength", group: "cutter", name: "Beam Amplifier", desc: "A thicker, stronger mining beam (+50% laser power).", cost: { minerals: 240, crystals: 7 } },
     {
       id: "veinScanner",
+      group: "survey",
+      switchable: true,
       name: "Vein Scanner",
-      desc: "See ore and glass farther away. Each level draws 2 extra power per second.",
+      desc: "See ore and glass farther away. Each active level draws " + draw.scanner + " power/s. The basic scan is free.",
       leveled: 3,
       tiers: [{ cost: { minerals: 150, crystals: 4 } }, { cost: { minerals: 320, crystals: 9 } }, { cost: { minerals: 560, crystals: 16 } }],
     },
-    { id: "flashlight", name: "Floodlight", desc: "A hull lamp that lights dark rock automatically as you explore farther.", cost: { minerals: 200, crystals: 6 } },
+    { id: "flashlight", group: "survey", switchable: true, name: "Floodlight", desc: "Lights dark rock as you explore farther. Draws up to " + draw.flashlight + " power/s at full brightness.", cost: { minerals: 200, crystals: 6 } },
     {
       id: "plasmaDrill",
+      group: "cutter",
+      switchable: true,
       name: "Plasma Drill",
-      desc: "Cut straight through violet obsidian. Without the drill your beam reflects off it.",
+      desc: "Cut straight through violet obsidian. Without the drill active, your beam reflects off it.",
       cost: G.outward ? { minerals: 240, crystals: 8 } : { minerals: 480, crystals: 16 },
     },
     // special — recovered from wrecks
-    { id: "phaseDrive", name: "Phase Drive", desc: "Fly through solid rock at full speed.", cost: { minerals: 600, crystals: 20, catalyst: 5 }, special: true },
-    { id: "siphon", name: "Siphon Array", desc: "Pull loose ore to your ship from anywhere.", cost: { minerals: 500, crystals: 18, catalyst: 4 }, special: true },
-    { id: "overdrive", name: "Overdrive Core", desc: "+100% mining power.", cost: { minerals: 700, crystals: 24, catalyst: 6 }, special: true },
+    { id: "phaseDrive", group: "flight", name: "Phase Drive", desc: "Keep full thrust inside ordinary rock. Rock still slows the ship, and glass still blocks it.", cost: { minerals: 600, crystals: 20, catalyst: 5 }, special: true },
+    { id: "siphon", group: "cargo", switchable: true, name: "Siphon Array", desc: (G.outward ? "Pull loose ore along clear passages up to 420u away." : "Pull loose ore to your ship from anywhere.") + " Draws " + draw.siphon + " power/s.", cost: { minerals: 500, crystals: 18, catalyst: 4 }, special: true },
+    { id: "overdrive", group: "cutter", name: "Overdrive Core", desc: "+100% mining power.", cost: { minerals: 700, crystals: 24, catalyst: 6 }, special: true },
     // special laser mods — stack & combine (e.g. Targeting Array + Twin locks two veins)
-    { id: "autoTarget", name: "Targeting Array", desc: "Your mining laser locks the nearest rock automatically — no aiming.", cost: { minerals: 520, crystals: 18, catalyst: 4 }, special: true },
-    { id: "twinBeams", name: "Twin Emitters", desc: "Fire two mining beams at once — wider clears, or two veins together.", cost: { minerals: 620, crystals: 20, catalyst: 5 }, special: true },
-    { id: "burstFire", name: "Pulse Driver", desc: "Fire in hard rhythmic bursts — far stronger while pulsing, and easy on energy.", cost: { minerals: 680, crystals: 22, catalyst: 6 }, special: true },
+    { id: "autoTarget", group: "cutter", switchable: true, name: "Targeting Array", desc: "Aims at the nearest rock. With Cruise Drive, holds fire while you fly down an open lane. Adds " + draw.auto + " power/s while firing.", cost: { minerals: 520, crystals: 18, catalyst: 4 }, special: true },
+    { id: "twinBeams", group: "cutter", switchable: true, name: "Twin Emitters", desc: "Split the cutter into two beams at 60% power each for a wider cut. Adds " + draw.twin + " power/s while firing.", cost: { minerals: 620, crystals: 20, catalyst: 5 }, special: true },
+    { id: "burstFire", group: "cutter", switchable: true, name: "Pulse Driver", desc: "Cut in timed bursts at 2.2× power. Adds " + draw.burst + " power/s during each burst and nothing between them.", cost: { minerals: 680, crystals: 22, catalyst: 6 }, special: true },
   ];
   // Special augment ids in wreck-type order (each wreck unlocks one).
   Economy.SPECIAL_AUGMENTS = ["phaseDrive", "siphon", "overdrive", "autoTarget", "twinBeams", "burstFire"];
 
+  // True while the augment is owned AND active. Use augmentLevel for ownership.
   Economy.ownsAugment = function (state, id) {
-    return G.DEV.allAugments || !!(state.augments && state.augments[id]);
+    return Economy.activeLevel(state, id) > 0;
   };
   Economy.augmentDef = function (id) {
     return Economy.AUGMENTS.find((a) => a.id === id);
@@ -188,6 +210,78 @@
     const v = state.augments && state.augments[id];
     if (!v) return 0;
     return v === true ? 1 : v | 0;
+  };
+  // Level that affects the ship. A missing or damaged entry means everything
+  // owned is active, which keeps b40 combinations. Unlock-All forces effects on.
+  Economy.activeLevel = function (state, id) {
+    const owned = Economy.augmentLevel(state, id);
+    if (G.DEV.allAugments || !Economy.augmentDef(id)?.switchable) return owned;
+    const level = state.active?.[id];
+    return Number.isInteger(level) && level >= 0 ? Math.min(level, owned) : owned;
+  };
+  // Whether this pilot can store or reactivate the augment right now.
+  Economy.canRefit = function (state, id) {
+    return !G.DEV.allAugments && !!Economy.augmentDef(id)?.switchable && Economy.augmentLevel(state, id) > 0;
+  };
+  // Free refit. Returns false and changes nothing for an invalid request.
+  // The caller checks that the ship is docked, then recomputes its stats.
+  Economy.setActive = function (state, id, level) {
+    const owned = Economy.augmentLevel(state, id);
+    if (!Economy.canRefit(state, id) || !Number.isInteger(level) || level < 0 || level > owned) return false;
+    if (!state.active || typeof state.active !== "object" || Array.isArray(state.active)) state.active = {};
+    if (level === owned) delete state.active[id];
+    else state.active[id] = level;
+    return true;
+  };
+
+  // Active laser modes, including the ones forced on by developer toggles.
+  Economy.laserMods = function (state) {
+    const D = G.DEV;
+    return {
+      auto: Economy.ownsAugment(state, "autoTarget") || D.autoAim || D.laserAuto,
+      twin: Economy.ownsAugment(state, "twinBeams") || D.laserTwin,
+      burst: Economy.ownsAugment(state, "burstFire") || D.laserBurst,
+    };
+  };
+  // Pulse Driver rhythm, in seconds.
+  Economy.PULSE = { on: 0.5, period: 0.72 };
+
+  // Power/s for equipment that runs even while coasting. `lit` is the lamp's 0..1 brightness.
+  Economy.sensorDraw = function (state, lit) {
+    const on = (id) => Economy.ownsAugment(state, id);
+    return Economy.activeLevel(state, "veinScanner") * draw.scanner +
+      (on("flashlight") ? draw.flashlight * lit : 0) +
+      (on("compass") ? draw.compass : 0) +
+      (on("resonance") ? draw.resonance : 0) +
+      (on("siphon") ? draw.siphon : 0);
+  };
+  // Extra power/s while the beam is firing.
+  Economy.laserDraw = function (mods) {
+    return (mods.twin ? draw.twin : 0) + (mods.burst ? draw.burst : 0) + (mods.auto ? draw.auto : 0);
+  };
+  Economy.passiveRecharge = function (state) {
+    return Economy.ownsAugment(state, "recharger") ? trickle * G.DEV.recharge : 0;
+  };
+
+  // Free-space endurance on a full battery, away from a charger.
+  // thrust: whole seconds at full thrust. cut: the same while also cutting.
+  // drain: net charge/s spent while coasting; negative means recovering.
+  // The lamp counts at full brightness. Endurance is Infinity when power never runs out.
+  Economy.powerPreview = function (state) {
+    if (G.DEV.infiniteEnergy) return { thrust: Infinity, cut: Infinity, drain: 0 };
+    const P = CFG.player, mods = Economy.laserMods(state);
+    const energy = Economy.derive(state).energyMax;
+    const passive = Economy.sensorDraw(state, 1) - Economy.passiveRecharge(state);
+    const laser = P.energyLaser + Economy.laserDraw(mods);
+    const duty = mods.burst ? Economy.PULSE.on / Economy.PULSE.period : 1;
+    // A pulse can start on its active phase, so set aside that extra charge.
+    const reserve = mods.burst ? laser * Economy.PULSE.on * (1 - duty) : 0;
+    const seconds = (charge, rate) => rate > 1e-9 ? Math.floor(charge / rate + 1e-9) : Infinity;
+    return {
+      thrust: seconds(energy, P.energyMove + passive),
+      cut: seconds(energy - reserve, P.energyMove + passive + laser * duty),
+      drain: Math.round(passive * 100) / 100 || 0,
+    };
   };
   Economy.augmentMax = function (a) {
     return a.leveled || 1;
@@ -215,14 +309,14 @@
 
   Economy.UPGRADES = {
     ship: [
-      { id: "laserPower", name: "Laser Power", desc: "Add 14% of the starter beam’s power. Cut through rock faster." },
-      { id: "cargo", name: "Cargo Hold", desc: "Carry more ore before you must return to deposit it." },
-      { id: "energyCap", name: "Energy Capacity", desc: "Add 25% of the starting battery and recharge 35% faster per level. Stay out longer between stops." },
-      { id: "homeNav", name: "Home Navigator", desc: "Adds a return bearing, travel time and low-power warning. Follows your open tunnels back to BASE.", max: 1 },
-      { id: "cruiseDrive", name: "Cruise Drive", desc: "Hold straight in clear tunnels to reach 1.8× speed. Turn or release to slow down.", max: 1 },
+      { id: "laserPower", group: "cutter", name: "Laser Power", desc: "Add 14% of the starter beam’s power. Cut through rock faster." },
+      { id: "cargo", group: "cargo", name: "Cargo Hold", desc: "Carry more ore before you must return to deposit it." },
+      { id: "energyCap", group: "power", name: "Energy Capacity", desc: "Add 25% of the starting battery and recharge 35% faster per level. Stay out longer between stops." },
+      { id: "homeNav", group: "flight", name: "Home Navigator", desc: "Adds a return bearing, travel time and low-power warning." + (G.outward ? " Finds clear routes to power. Pin Home for BASE." : " Follows your open tunnels back to BASE."), max: 1 },
+      { id: "cruiseDrive", group: "flight", name: "Cruise Drive", desc: "Hold straight in clear tunnels to reach 1.8× speed. Turn or release to slow down.", max: 1 },
     ],
     structures: [
-      { id: "factory", name: "Build Factory", desc: G.outward ? "Deploy mining bots. After rescuing 04, use salvaged parts to power a remote charger." : "Deploy a factory here that assembles autonomous mining bots." },
+      { id: "factory", name: "Build Factory", desc: G.outward ? "Send a bot down a tunnel you cut. With 04 home, each charger you bring back powers its wreck." : "Deploy a factory here that assembles autonomous mining bots." },
       { id: "shipyard", name: "Build Shipyard", desc: "Research and install new equipment here or from the Shipyard tab at BASE.", max: 1 },
       // try-it ideas (dev): each appears in the Structures menu when its
       // gameplay toggle is on, so you can prototype + tune before committing.
@@ -233,8 +327,7 @@
     ],
     factory: [
       { id: "botBay", name: "Expand Bay", desc: "House more bots at this factory." },
-      { id: "botRange", name: "Bot Travel Range", desc: "Bots at this factory roam farther to find and mine rock." },
-      { id: "botPower", name: "Bot Drills", desc: "Bots at this factory carve faster." },
+      { id: "botRange", name: "Bot Travel Range", desc: G.outward ? "Reach jobs farther along your tunnels from home or an outpost." : "Bots at this factory roam farther to find and mine rock." },
       { id: "botCapacity", name: "Bot Hoppers", desc: "Bots at this factory carry more before returning." },
     ],
   };
@@ -244,16 +337,18 @@
     { glyph: "◈", cls: "c-min", name: "Minerals", desc: "Look for glowing diamonds. Their colour follows the local rock. Bring the ore to BASE." },
     { glyph: "✦", cls: "c-cry", name: "Crystals", desc: "Mined from glittering crystal veins. Needed for advanced upgrades." },
     { glyph: "✷", cls: "c-cat", name: "Catalyst", desc: "Rare material for advanced and salvaged augments." },
-    { glyph: "▴", cls: "c-bot", name: "Bots", desc: "Helpers that mine and return ore to their factory." },
+    { glyph: "▴", cls: "c-bot", name: "Bots", desc: G.outward ? "Assign a seam or bend from Station or the local map while docked. Each bot follows your tunnel and returns with what it cuts." : "Helpers that mine and return ore to their factory." },
     { glyph: "⬡", cls: "c-fac", name: "Factories", desc: "Deployed factories. Each assembles and upgrades its own bots." },
     ...(G.outward ? [
       { glyph: "◎", cls: "c-core", name: "Distance", desc: "Home is at the centre. The rim is " + CFG.world.outwardRadius.toLocaleString("en-US") + "u away. Open MAP to see explored tunnels and choose a destination." },
       { glyph: "✚", cls: "c-cat", name: "Survey bot 04", desc: "Listen for two short notes and one long one. Your map records 04 on first contact. Drill through the glass, fly close and lead 04 home." },
+      { glyph: "⊙", cls: "c-cry", name: "Flight path", desc: "During a slide, the small teal mark shows where you're moving. The nose shows where you're aiming." },
+      { glyph: "◉", cls: "c-core", name: "Outpost", desc: "Tow a charger's parts home from a wreck. With 04 and a Factory at CORE, that wreck can recharge you. Bring cargo back to CORE to spend it." },
     ] : [{ glyph: "◌", cls: "c-core", name: "Distance", desc: "Your ship starts near the rim. The number ending in u measures how far you are from BASE." }]),
     { glyph: "➤", cls: "c-min", name: "Home Navigator", desc: "Fit it in the Ship tab at BASE to see a return bearing and estimated flight time. A blocked route has no estimate." },
     { glyph: "▮", cls: "c-en", name: "Energy", desc: "The white bar right of your ship. Drains when acting outside recharge range; refill at BASE (fast) or a factory/beacon (slow). At zero you brown out — and can call an emergency tow for half your cargo." },
     { glyph: "▤", cls: "c-cargo", name: "Cargo", desc: "The amber bar left of your ship. Mined ore loads here; return to BASE to deposit it — factories only recharge you." },
-    { glyph: "⌖", cls: "c-cry", name: "Wreck", desc: "Expose a buried ship and salvage it to unlock a special augment. Sealed wrecks pay more." },
+    { glyph: "⌖", cls: "c-cry", name: "Wreck", desc: G.outward ? "Expose the hull and salvage it. A pattern unlocks, your battery fills once and spare cargo waits at the wreck." : "Expose a buried ship and salvage it to unlock a special augment. Sealed wrecks pay more." },
     { glyph: "⬢", cls: "c-cry", name: "Obsidian", desc: "Violet glass reflects your laser onto nearby rock. Turn to aim the bounce or fit the Plasma Drill to cut through." },
   ];
 

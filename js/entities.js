@@ -203,8 +203,10 @@
   // travel through the next step plus a full cutter length. The pilot still
   // steers, and a wall or glass brings the ship back to mining speed early.
   const cruiseGain = 0.8;
-  function openLane(ship, game, input, stats, dt, speed, nx, ny) {
-    if (ship.nearBase || ship.brownout || ship.beam.active || ship.thrusting < .8 || input.aiming) return false;
+  function openLane(ship, game, input, stats, dt, speed, nx, ny, auto) {
+    // An auto-aimed beam may be on a side wall. The lane check below still
+    // finds anything ahead, so only a fixed forward beam rules out cruise.
+    if (ship.nearBase || ship.brownout || (ship.beam.active && !auto) || ship.thrusting < .8 || input.aiming) return false;
     if (input.joyActive ? Math.abs(U.wrapAngle(input.joyDir - ship.angle)) > .05 : input.keyTurn) return false;
     if (speed < 1 || ship.vx * nx + ship.vy * ny < speed * .999) return false;
     const ahead = stats.playerRadius + stats.laserRange + stats.maxSpeed * dt;
@@ -218,6 +220,7 @@
     const P = CFG.player;
     const DEV = G.DEV;
     const owns = (id) => Eco.ownsAugment(game.state, id);
+    const mods = Eco.laserMods(game.state);
     const base = game.base;
     this.maxEnergy = stats.energyMax;
     this.maxCargo = stats.cargoCapacity;
@@ -225,7 +228,7 @@
     for (const material in this._chipDelay) this._chipDelay[material] -= dt;
     if (this.energy > this.maxEnergy) this.energy = this.maxEnergy;
     // floodlight lit fraction (0..1), ramping in with distance from the core —
-    // matches the render, and scales the floodlight's power draw. 0 if not owned.
+    // matches the render, and scales the floodlight's power draw. 0 if stored or unowned.
     if (stats.flashlight) {
       const fc = CFG.flashlight;
       this._flashLit = U.clamp((world.depthAt(this.x, this.y) - fc.startFrac) / (fc.fullFrac - fc.startFrac), 0, 1);
@@ -319,7 +322,8 @@
 
     const sp = Math.hypot(this.vx, this.vy);
     const lim = stats.maxSpeed * moveMult * rockMult;
-    this.cruise = stats.cruiseDrive && sp < lim && openLane(this, game, input, stats, dt, sp, nx, ny)
+    const lane = stats.cruiseDrive && openLane(this, game, input, stats, dt, sp, nx, ny, mods.auto);
+    this.cruise = lane && sp < lim
       ? Math.min(1, this.cruise + dt / 1.2, (lim / sp - 1) / cruiseGain) : 0;
     if (this.cruise) {
       this.vx *= 1 + cruiseGain * this.cruise;
@@ -355,10 +359,10 @@
     // --- mining laser: forward by default; salvaged augments reshape it. Each
     // augment can also be forced on via a dev gameplay toggle (to explore combos).
     const pm = game.pulseMult ? game.pulseMult() : 1;
-    const laserBlocked = brownout || (DEV.laserHeat && this.overheated);
-    const fAuto = owns("autoTarget") || DEV.autoAim || DEV.laserAuto;
-    const fTwin = owns("twinBeams") || DEV.laserTwin;
-    const fBurst = owns("burstFire") || DEV.laserBurst;
+    const { auto: fAuto, twin: fTwin, burst: fBurst } = mods;
+    // Travel down an open lane takes priority over side targets. Slowing,
+    // turning, aiming or reaching rock brings the Targeting Array back.
+    const laserBlocked = brownout || (DEV.laserHeat && this.overheated) || (fAuto && lane);
     let firing = false;
     this.beams.length = 0;
     if (!laserBlocked) {
@@ -369,8 +373,8 @@
       let power = stats.laserPower,
         pulsing = true;
       if (fBurst) {
-        this._burstT = (this._burstT + dt) % 0.72;
-        pulsing = this._burstT < 0.5;
+        this._burstT = (this._burstT + dt) % Eco.PULSE.period;
+        pulsing = this._burstT < Eco.PULSE.on;
         power *= 2.2;
       }
       if (pulsing) {
@@ -440,21 +444,10 @@
 
     // augment power draw (energy/s): the more augments are active & in use, the
     // more they cost — but only away from a recharge source. Passive sensors
-    // cost while owned; laser mods cost extra only while the laser is firing.
-    const ad = CFG.augmentDrain;
-    let augDrain = 0;
-    if (!brownout) {
-      augDrain += (stats.scannerLevel || 0) * ad.scanner;
-      if (stats.flashlight) augDrain += ad.flashlight * this._flashLit;
-      if (owns("compass")) augDrain += ad.compass;
-      if (owns("resonance")) augDrain += ad.resonance;
-      if (owns("siphon")) augDrain += ad.siphon;
-    }
-    if (firing) {
-      if (fTwin) augDrain += ad.twin;
-      if (fBurst) augDrain += ad.burst;
-      if (fAuto) augDrain += ad.auto;
-    }
+    // cost while active; laser mods cost extra only while the laser is firing.
+    // The dock's power preview uses the same draw functions.
+    let augDrain = brownout ? 0 : Eco.sensorDraw(game.state, this._flashLit);
+    if (firing) augDrain += Eco.laserDraw(mods);
     this._augDrain = augDrain;
 
     // --- energy ---
@@ -463,7 +456,7 @@
     if (thrust > 0.05) drain += P.energyMove * thrust;
     if (firing) drain += P.energyLaser;
     drain += augDrain;
-    if (owns("recharger")) drain -= CFG.player.energyRecharge * P.rechargerFrac * DEV.recharge;
+    drain -= Eco.passiveRecharge(game.state);
     this.drainRate = src || DEV.infiniteEnergy ? 0 : drain;
     if (DEV.infiniteEnergy) {
       this.energy = this.maxEnergy;

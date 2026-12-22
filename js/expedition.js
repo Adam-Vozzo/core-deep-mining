@@ -11,6 +11,16 @@
   const pins = [null, "home", "relay", "crystal", "rescue", "search", "outpost"];
   const teal = "#79e7ce", gold = "#ffa743", paper = "#ffe8b8";
 
+  // Every hull keeps one registry name for the life of a world. The order comes
+  // from generation, so a name never hints at a position.
+  const names = ("KESTREL ORIOLE HERON PETREL MARTIN SHRIKE PLOVER GANNET CURLEW MERLIN OSPREY DUNLIN WHIMBREL TERN " +
+    "SKUA FULMAR AVOCET LINNET BITTERN SISKIN HARRIER GODWIT GREBE REDWING SWIFT TEAL ROOK LAPWING").split(" ");
+  const limit = 64; // far above the 28 hulls in the outward disc
+  const hull = h => inDisc(h) && typeof h.id === "string";
+  const unique = ids => new Set(ids).size === ids.length;
+  const hulls = list => list == null || (Array.isArray(list) && list.length <= limit &&
+    list.every(hull) && unique(list.map(h => h.id)));
+
   function valid(m) {
     return !!m && pins.includes(m.pin) &&
       (typeof m.heard === "boolean" || typeof m.powered === "boolean") &&
@@ -18,6 +28,10 @@
       [m.linked, m.rescued, m.waiting].filter(Boolean).length <= 1 && inDisc(m.bot) &&
       (m.contact == null || typeof m.contact === "boolean") &&
       (m.wreckId == null || typeof m.wreckId === "string") &&
+      (m.heardIds == null || (Array.isArray(m.heardIds) && m.heardIds.length <= limit &&
+        m.heardIds.every(id => typeof id === "string") && unique(m.heardIds))) &&
+      (m.outpostId == null || typeof m.outpostId === "string") &&
+      hulls(m.outposts) && hulls(m.pendingHulls) && (m.towedHull == null || hull(m.towedHull)) &&
       (m.outpost == null || inDisc(m.outpost)) && (m.pendingHull == null || inDisc(m.pendingHull)) &&
       Array.isArray(m.path) && m.path.length <= 80 && m.path.every(inDisc);
   }
@@ -25,11 +39,12 @@
   function reset(game, data) {
     game.mission = null;
     game.signal = null;
+    game.acquired = null;
     silence(game);
     if (game.world.generator !== 35) return;
     const m = game.mission = data?.mission || {
       heard: false, contact: false, linked: false, rescued: false, waiting: false, pin: null,
-      bot: point(game.world.sites.rescue), path: [],
+      heardIds: [], bot: point(game.world.sites.rescue), path: [],
     };
     // b38 pilots already knew 04's coordinates after powering the old mast.
     // Keep their discovery, purchases and paid cache. Retire only the mast.
@@ -39,8 +54,12 @@
       if (m.pin === "search") m.wreckId = nearest(game, game.base)?.id;
       delete m.powered;
     }
+    // Earlier builds remembered a single call. It opens the pilot's log.
+    m.heardIds = (m.heardIds || []).filter(id => game.wrecks.some(wr => wr.id === id));
+    if (m.wreckId && !m.heardIds.includes(m.wreckId) && game.wrecks.some(wr => wr.id === m.wreckId)) m.heardIds.push(m.wreckId);
     if (m.pin === "relay" || (m.pin === "rescue" && !m.heard)) m.pin = null;
     if (m.pin === "search" && !searchTarget(game)) m.pin = null;
+    if (m.pin === "outpost" && !outpostTarget(game)) m.pin = null;
     if (m.waiting) game.world.sites.rescue = point(m.bot);
     G.Route.restore(game, data?.returnPath);
     G.Chart?.reset(game, data?.chart, data?.chartTrack);
@@ -99,16 +118,44 @@
       m.rescued = true;
       m.pin = null;
       q.length = 0;
-      transmit(game, "04 HOME  /  SURVEY 04", "I can pick up distress calls farther out. Let’s find 09.", game.base, true);
+      const online = powerHulls(game);
+      transmit(game, "04 HOME  /  SURVEY 04", online.length ? list(online) + " can recharge you now. I'm logging every distress call I hear." :
+        "I can pick up distress calls farther out. Let’s find 09.", game.base, true);
     }
   }
 
-  // The radio runs on simulation time. Only the location and first contact
-  // persist. No ship position is published before a reception in this run.
+  // The radio runs on simulation time. Heard IDs and first contact persist.
+  // No ship position is published before its call has been received.
   function silence(game) {
     if (game.radio) G.Audio?.quietRadio?.();
     game.radio = null;
     if (game.signal?.radio) game.signal = null;
+  }
+
+  // One full call, then the gap that shortens as the pilot closes in.
+  const callLength = 1.75, gap = strength => 5.2 - 2.85 * strength;
+
+  // Several ships can be in range. Give each new caller a clear transmission,
+  // then return to the tracked hull or the closest one between calls.
+  function tune(game, dt) {
+    const { mission: m, player: p, radio } = game;
+    const near = open(game).filter(wr => dist(wr, p) <= C.wreckRange).sort((a, b) => dist(a, p) - dist(b, p));
+    const current = radio && near.includes(radio.source) ? radio.source : null;
+    if (current && radio.age < callLength) return current;
+    const fresh = near.find(wr => !m.heardIds.includes(wr.id));
+    if (fresh) return fresh;
+    if (current && radio.age + dt < gap(radio.strength)) return current;
+    return near.find(wr => m.pin === "search" && wr.id === m.wreckId) || near[0] || null;
+  }
+
+  function hear(game, wr) {
+    const m = game.mission;
+    m.heardIds.push(wr.id);
+    // A new call joins the log without taking over the course the pilot chose.
+    if (m.pin !== "search" || !searchTarget(game)) m.wreckId = wr.id;
+    const count = contacts(game).length;
+    game.signal = { at: game.time, radio: true, from: "DISTRESS CALL  /  " + name(game, wr.id),
+      line: "04 logged the transmission. " + (count > 1 ? count + " hulls are on your map." : "The hull is on your map.") };
   }
 
   function receive(game, source, range, dt) {
@@ -117,12 +164,12 @@
     if (d > range) return silence(game);
     const strength = 1 - d / range;
     const survey = source === m.bot;
-    const first = survey ? !m.heard : m.wreckId !== source.id;
-    if (first) {
-      if (survey) m.heard = true;
-      else m.wreckId = source.id;
-      game.signal = { at: game.time, radio: true, from: survey ? "04  /  WEAK SIGNAL" : "DISTRESS CALL",
-        line: survey ? "…04 here… can anyone hear me?" : "04 logged the transmission. The hull is on your map." };
+    if (survey ? !m.heard : !m.heardIds.includes(source.id)) {
+      if (survey) {
+        m.heard = true;
+        game.signal = { at: game.time, radio: true, from: "04  /  WEAK SIGNAL", line: "…04 here… can anyone hear me?" };
+      } else hear(game, source);
+      game.acquired = { source, at: game.time };
       game._hudTimer = 1;
     }
     if (survey && !m.contact && d <= C.contactRange) {
@@ -135,7 +182,7 @@
     const radio = game.radio;
     radio.strength = strength;
     radio.age += dt;
-    if (radio.age >= 5.2 - 2.85 * strength) {
+    if (radio.age >= gap(strength)) {
       radio.age = 0;
       G.Audio?.distress?.(strength, (source.x - p.x) / Math.max(1, d));
     }
@@ -143,7 +190,7 @@
 
   function update(game, dt) {
     const { player: p, mission: m, world: w } = game;
-    if (!m.rescued && !m.linked && game.stats.plasmaDrill && dist(p, m.bot) <= C.linkRange &&
+    if (!m.rescued && !m.linked && !m.towedHull && (game.stats.plasmaDrill || m.waiting) && dist(p, m.bot) <= C.linkRange &&
         !w.firstObsidian(p.x, p.y, m.bot.x, m.bot.y, 3)) {
       silence(game);
       m.heard = m.contact = m.linked = true;
@@ -154,47 +201,139 @@
     }
     if (m.linked) follow(game, dt);
     else if (!m.rescued) receive(game, m.bot, C.radioRange, dt);
-    else if (!m.outpost && !m.pendingHull) {
-      const known = searchTarget(game);
-      const source = known || nearest(game, p);
-      receive(game, source, C.wreckRange, dt);
-    }
+    else receive(game, tune(game, dt), C.wreckRange, dt);
     if ((m.pin === "home" || (m.pin === "crystal" && game._lastNearBase === false)) && p.nearBase) m.pin = null;
-    if (m.pin === "outpost" && m.outpost && dist(p, m.outpost) < C.linkRange) m.pin = null;
+    if (m.pin === "outpost" && dist(p, outpostTarget(game) || p) < C.linkRange) m.pin = null;
     if (game.signal && game.time - game.signal.at > (m.rescued ? 10 : 8)) game.signal = null;
   }
 
-  function nearest(game, origin) {
+  function nearest(game, origin, list = open(game)) {
     let best = null;
-    for (const wr of game.wrecks) {
-      if (!wr.salvaged && (!best || dist(wr, origin) < dist(best, origin))) best = wr;
+    for (const wr of list) {
+      if (!best || dist(wr, origin) < dist(best, origin)) best = wr;
     }
     return best;
   }
 
+  function name(game, id) {
+    const i = game.wrecks.findIndex(wr => wr.id === id);
+    return i < 0 ? "HULL" : names[(i + game.world.seed) % names.length];
+  }
+  const list = found => found.map(h => h.name).join(" + ");
+
+  // b40 saved one anonymous {x, y}. Read it alongside the hulls recorded by ID
+  // so an earned charger keeps its site and the next delivery joins it.
+  function records(game, many, one) {
+    const m = game.mission, found = (m?.[many] || []).map(h => ({ id: h.id, ...point(h) }));
+    const old = m?.[one];
+    if (old && !found.some(h => dist(h, old) < 1)) {
+      const wr = game.wrecks.find(w => dist(w, old) < 1);
+      found.unshift({ id: wr ? wr.id : "site/" + Math.round(old.x) + "/" + Math.round(old.y), ...point(old) });
+    }
+    return found;
+  }
+  const outposts = game => records(game, "outposts", "outpost");
+  const pending = game => records(game, "pendingHulls", "pendingHull");
+
+  // Delivered and towed hulls stop calling. An abandoned tow calls again as
+  // soon as its wreck is no longer marked as salvaged.
+  function open(game) {
+    const done = new Set([...outposts(game), ...pending(game)].map(h => h.id));
+    if (game.mission?.towedHull) done.add(game.mission.towedHull.id);
+    return game.wrecks.filter(wr => !wr.salvaged && !done.has(wr.id));
+  }
+
+  function contacts(game) {
+    const m = game.mission;
+    return m?.rescued && m.heardIds?.length ? open(game).filter(wr => m.heardIds.includes(wr.id)) : [];
+  }
+
   function searchTarget(game) {
-    const m = game.mission;
-    if (!m?.rescued || !m.wreckId || m.outpost || m.pendingHull) return null;
-    return game.wrecks.find(wr => wr.id === m.wreckId && !wr.salvaged) || null;
+    const id = game.mission?.wreckId;
+    return id && contacts(game).find(wr => wr.id === id) || null;
   }
 
-  function powerHull(game) {
+  function outpostTarget(game) {
+    const all = outposts(game);
+    return all.find(o => o.id === game.mission.outpostId) || all[0] || null;
+  }
+
+  // Choose one destination, or choose it again to clear the course. A rescue
+  // link only leads home. A tow can also stop at a charger on the way.
+  function track(game, kind, id) {
     const m = game.mission;
-    m.outpost = m.pendingHull;
+    if (!m) return false;
+    const current = kind === "search" ? searchTarget(game) : kind === "outpost" ? outpostTarget(game) : null;
+    if (m.pin === kind && (id == null || current?.id === id)) {
+      game.pinSite(null);
+      return false;
+    }
+    if (kind !== "home" && (m.linked || (m.towedHull && kind !== "outpost"))) return false;
+    if (kind === "search" || kind === "outpost") {
+      const target = id == null ? current : (kind === "search" ? contacts : outposts)(game).find(h => h.id === id);
+      if (!target) return false;
+      m[kind === "search" ? "wreckId" : "outpostId"] = target.id;
+    }
+    game.pinSite(kind);
+    return m.pin === kind;
+  }
+
+  // The hull leaves the pilot's list when its part leaves the site. Its ID
+  // stays in the log, so dropping the tow never loses a found ship.
+  function claimHull(game, wreck) {
+    const m = game.mission;
+    if (!m) return;
+    if (!m.heardIds.includes(wreck.id)) m.heardIds.push(wreck.id);
+    if (game.radio?.source === wreck) silence(game);
+    if (game.acquired?.source === wreck) game.acquired = null;
+    if (m.wreckId !== wreck.id) return;
+    delete m.wreckId;
+    if (m.pin === "search") m.pin = null;
+  }
+
+  // A repair needs 04 to guide it and a Factory to build it. Either can come
+  // first. Each stored part becomes a charger at the hull it came from.
+  function powerHulls(game) {
+    const m = game.mission, parts = pending(game);
+    if (!m.rescued || !game.factories.length || !parts.length) return [];
+    m.outposts = [...outposts(game), ...parts];
+    m.outpost ||= point(m.outposts[0]);
     delete m.pendingHull;
-    game.structures.push(new G.Structure(m.outpost.x, m.outpost.y, "beaconTower"));
-    transmit(game, "SURVEY 04  /  OUTPOST ONLINE",
-      "Your factory got the charger working. The crew left in escape pods. Keep listening.", m.outpost);
+    delete m.pendingHulls;
+    for (const { x, y } of parts) {
+      if (!game.structures.some(st => st.kind === "beaconTower" && dist(st, { x, y }) < 1)) {
+        game.structures.push(new G.Structure(x, y, "beaconTower"));
+      }
+    }
+    return parts.map(h => ({ ...h, name: name(game, h.id) }));
   }
 
+  function announce(game, online, origin) {
+    transmit(game, list(online) + "  /  " + (online.length > 1 ? "OUTPOSTS" : "OUTPOST") + " ONLINE",
+      (online.length > 1 ? "The chargers are" : "The charger is") + " running back at the wreck. The crew left in escape pods. Keep listening.", origin);
+  }
+
+  // Deliver this wreck's part. Calling again for the same hull does nothing.
   function recoverSignal(game, wreck) {
     const m = game.mission;
-    if (!m.rescued || m.outpost || m.pendingHull) return;
-    silence(game);
-    m.pin = null;
-    m.pendingHull = point(wreck);
-    if (game.factories.length) powerHull(game);
-    else transmit(game, "SURVEY 04", "Charger salvaged. Build a Factory at home to power it.", wreck);
+    if (!m || [...outposts(game), ...pending(game)].some(h => h.id === wreck.id || dist(h, wreck) < 1)) return false;
+    claimHull(game, wreck);
+    m.pendingHulls = [...pending(game), { id: wreck.id, ...point(wreck) }];
+    delete m.pendingHull;
+    const origin = game.player.nearBase ? game.base : wreck, online = powerHulls(game);
+    if (online.length) announce(game, online, origin);
+    else transmit(game, name(game, wreck.id) + "  /  CHARGER RECOVERED", !m.rescued ?
+      "Stored at BASE. Bring 04 home to guide the repair." :
+      "Stored at BASE. Open Station and build a Factory to power it.", origin);
+    return true;
+  }
+
+  // Every hull brought in, by name. Newest work first.
+  function hullLog(game) {
+    const m = game.mission, tow = m?.towedHull;
+    const entry = state => h => ({ id: h.id, name: name(game, h.id), ...point(h), state });
+    return [...(tow ? [tow].map(entry("tow")) : []),
+      ...pending(game).map(entry("stored")).reverse(), ...outposts(game).map(entry("online")).reverse()];
   }
 
   // A last known sector is enough to set out. It must never act as a map pin.
@@ -203,7 +342,7 @@
   }
 
   function searchHint(game) {
-    const wr = nearest(game, game.base);
+    const wr = nearest(game, game.base, open(game).filter(w => !game.mission.heardIds.includes(w.id)));
     if (!wr) return "Explore the outer belt";
     const hour = (Math.round(Math.atan2(wr.x, -wr.y) * 6 / Math.PI) + 12) % 12 || 12;
     return "Search near " + hour + " o’clock from home";
@@ -211,14 +350,18 @@
 
   function brief(game) {
     const m = game.mission;
+    if (m.towedHull) return "The charger from " + name(game, m.towedHull.id) + " is in tow. Bring it inside the home ring.";
     if (m.rescued) {
-      if (m.outpost) return game.stats.cruiseDrive ?
-        "The outpost is online. Hold straight in clear tunnels to cruise." :
-        "The outpost is online. Fit Cruise Drive in the Ship tab for faster return trips.";
-      if (!game.factories.length) return "04 can hear distant wrecks. Build a Factory to power a charger at a salvaged hull.";
-      if (!game.state.levels.energyCap) return "Energy Capacity adds 75 power for the longer search.";
-      return searchTarget(game) ? "Open MAP to track the distress call. Salvage the hull to restore a charger." :
-        searchHint(game) + ". Listen for a distress call.";
+      const online = outposts(game).length, stored = pending(game).length, calls = contacts(game).length;
+      if (!game.factories.length) return stored ?
+        stored + (stored > 1 ? " recovered chargers are" : " recovered charger is") + " stored here. Build a Factory in Station to power " + (stored > 1 ? "them." : "it.") :
+        "04 can hear distant wrecks. Build a Factory in Station to power a charger at a salvaged hull.";
+      if (!online && !game.state.levels.energyCap) return "Energy Capacity in Ship adds 75 power for the longer search.";
+      const network = online ? online + (online > 1 ? " outposts" : " outpost") + " online. " : "";
+      if (calls) return network + (calls > 1 ? calls + " calls logged. Choose a hull in Expedition or on the map." :
+        "Track the call and tow the charger home to restore power at the hull.");
+      if (online && !game.stats.cruiseDrive) return network + "Fit Cruise Drive in Ship for faster return trips.";
+      return network + searchHint(game) + ". Listen for a distress call.";
     }
     if (m.linked) return "Bring 04 inside the home ring.";
     if (m.waiting) return "04 is waiting where you left it. Find its signal on the map.";
@@ -226,6 +369,7 @@
     const clue = m.heard ? "04 is on your map." : "Last sighting " + sector(game) + " of home.";
     if (game.stats.plasmaDrill) return clue + (game.state.levels.energyCap ?
       " Cut through the glass and fly close to 04." : " Energy Capacity gives you more room for the return.");
+    if (drillStored(game)) return "Your Plasma Drill is stored. Refit it for free in Expedition.";
     const cost = rescueCost(game);
     return clue + " " + (game.shipyard ? "Plasma Drill" : "Shipyard + drill") +
       " costs " + cost.minerals + " ◈ and " + cost.crystals + " ✦.";
@@ -233,12 +377,14 @@
 
   function onPurchase(game, id) {
     const m = game.mission;
-    if (["shipyard", "laserPower", "plasmaDrill"].includes(id)) m.pin = null;
+    if (!m.rescued && ["shipyard", "laserPower", "plasmaDrill"].includes(id)) m.pin = null;
     if (id === "laserPower" && game.state.levels.laserPower === 1 && !m.heard) {
       transmit(game, "TUG 09", "Last saw 04 " + sector(game) + " of home. Listen for two short notes and one long one.", game.base);
-    } else if (m.rescued && id === "factory" && m.pendingHull) {
-      powerHull(game);
-    } else if (m.rescued && (id === "factory" && game.factories.length === 1 ||
+      return;
+    }
+    const online = id === "factory" ? powerHulls(game) : [];
+    if (online.length) announce(game, online, game.base);
+    else if (m.rescued && (id === "factory" && game.factories.length === 1 ||
         id === "energyCap" && game.state.levels.energyCap === 1 && game.factories.length)) {
       transmit(game, "SURVEY 04  /  CORE ONLINE", brief(game), game.base);
     }
@@ -250,10 +396,13 @@
     return { minerals: (yard?.minerals || 0) + drill.minerals, crystals: (yard?.crystals || 0) + drill.crystals };
   }
 
+  function drillStored(game) {
+    return !game.stats.plasmaDrill && G.Economy.augmentLevel(game.state, "plasmaDrill") > 0;
+  }
+
   function purchase(game) {
-    if (!game.shipyard) return { name: "Shipyard", cost: G.CFG.cost.shipyard, tab: "structures" };
-    if (!game.stats.plasmaDrill) return { name: "Plasma Drill", cost: rescueCost(game), tab: "yard" };
-    return null;
+    return game.stats.plasmaDrill || drillStored(game) ? null :
+      { name: game.shipyard ? "Plasma Drill" : "Yard + drill", cost: rescueCost(game) };
   }
 
   function ready(game, item, withCargo = false) {
@@ -265,45 +414,54 @@
   function recommend(game) {
     const m = game.mission;
     if (!m) return null;
-    if (m.rescued && !game.factories.length && !m.outpost) return "factory";
+    if (m.rescued && !game.factories.length && !outposts(game).length) return "factory";
     if (!m.rescued) {
       if (!game.state.levels.laserPower) return "laserPower";
-      if (!game.shipyard) return "shipyard";
+      if (drillStored(game)) return null;
       if (!game.stats.plasmaDrill) return "plasmaDrill";
     }
     return game.state.levels.energyCap ? null : "energyCap";
   }
 
   function tab(game) {
-    if (!game.mission || game.firstTrip()) return "ship";
-    if (game.mission.rescued) return game.factories.length ? "ship" : "structures";
-    const item = purchase(game);
-    return item && (game.mission.heard || ready(game, item) || game.shipyard) ? item.tab : "ship";
+    if (!game.mission) return "ship";
+    if (game.mission.rescued) return game.factories.length ? "ship" : "station";
+    return "expedition";
   }
 
   function guidance(game) {
     const { mission: m, player: p, world: w } = game;
     const item = purchase(game);
     if (m.linked) return { text: "04 linked · Lead it home", targets: [] };
+    if (m.pin === "outpost" && outpostTarget(game)) return { text: name(game, outpostTarget(game).id) + " outpost · Recharge", targets: ["outpost"] };
+    if (m.towedHull) return { text: name(game, m.towedHull.id) + " charger in tow · Return to BASE", targets: ["home"] };
     if (m.pin === "home") return { text: "Tracking home", targets: ["home"] };
-    if (m.pin === "search" && searchTarget(game)) return { text: "Uncover the wreck · Salvage its charger", targets: ["search"] };
-    if (m.pin === "outpost" && m.outpost) return { text: "Outpost · Recharge", targets: ["outpost"] };
-    if (m.pin === "rescue" && m.heard) return { text: game.stats.plasmaDrill ? "Reach 04 · Fly close to link" : "Signal 04 · Scout the chamber", targets: ["rescue"] };
+    if (m.pin === "search" && searchTarget(game)) return { text: name(game, m.wreckId) + " · Uncover it and salvage the charger", targets: ["search"] };
     if (m.waiting) return { text: "Relink with 04", targets: ["rescue"] };
+    if (!m.rescued && drillStored(game) && m.pin !== "crystal") {
+      return { text: p.nearBase ? "Expedition · Refit Plasma Drill for free" : "Drill stored · Refit at home", targets: [] };
+    }
     if (item && m.contact && dist(p, m.bot) <= C.contactRange) {
+      if (w.reflectCells && !ready(game, item, true) && p.cargoRoom() >= 1 &&
+          [...w.reflectCells].some(id => w.density[id] > w.cfg.threshold)) {
+        return { text: "Bounce your beam off the glass to mine the side seam", targets: [] };
+      }
       return { text: "04 behind glass · Fit a Plasma Drill at home", targets: [] };
     }
+    if (m.pin === "rescue" && m.heard) return { text: game.stats.plasmaDrill ? "Reach 04 · Fly close to link" : "Signal 04 · Scout the chamber", targets: ["rescue"] };
     if (m.pin === "crystal") return w.crystalTarget() ? { text: "Follow the crystal seam", targets: ["crystal"] } :
       { text: "Seam spent · Scan nearby galleries", targets: [] };
     if (m.rescued) {
-      if (m.outpost) return { text: p.rechargeSource?.kind === "beaconTower" && p.energy < game.stats.energyMax ?
-        "Outpost online · Recharge before leaving" : "", targets: [] };
-      const factory = !game.factories.length;
-      const upgrade = factory ? "factory" : !game.state.levels.energyCap ? "energyCap" : null;
-      if (!upgrade) return { text: searchTarget(game) ? "Distress call logged · Open MAP" : searchHint(game), targets: [] };
+      if (p.rechargeSource?.kind === "beaconTower" && p.energy < game.stats.energyMax) {
+        return { text: "Outpost online · Recharge before leaving", targets: [] };
+      }
+      const online = outposts(game).length, factory = !game.factories.length && !online;
+      const upgrade = factory ? "factory" : !online && !game.state.levels.energyCap ? "energyCap" : null;
+      const calls = contacts(game).length;
+      if (!upgrade) return { text: calls ? (calls > 1 ? calls + " distress calls" : "Distress call") + " logged · Open MAP" : searchHint(game), targets: [] };
       const cost = G.CFG.cost[upgrade];
       const label = factory ? "Build a Factory" : "Fit Energy Capacity";
-      if (ready(game, { cost }, true)) return { text: p.nearBase ? (factory ? "Structures" : "Ship") + " · " + label :
+      if (ready(game, { cost }, true)) return { text: p.nearBase ? (factory ? "Station" : "Ship") + " · " + label :
         "Return home · " + label, targets: [] };
       const shortage = Math.max(0, Math.ceil((cost.crystals || 0) - game.state.crystals - p.cargo.c));
       const need = shortage ? shortage + " ✦" : Math.ceil(cost.minerals - game.state.minerals - p.cargo.m) + " ◈";
@@ -316,7 +474,7 @@
       return { text: "Return to BASE · Bank your haul", targets: [] };
     }
     if (item && ready(game, item)) return { text: p.nearBase ?
-      (game.shipyard ? "Shipyard · Install Plasma Drill" : "Structures · Build Shipyard") :
+      "Expedition · Fit Plasma Drill" :
       "Return to BASE · " + item.name + " ready", targets: [] };
     if (!m.heard) return { text: "Listen " + sector(game) + " of home" + (item ? " · Crystals on MAP" : " for 04"), targets: [] };
     if (!item) return { text: "Drill through · Fly close to 04", targets: ["rescue"] };
@@ -336,6 +494,52 @@
     ctx.strokeStyle = ctx.fillStyle = ctx.shadowColor = color;
     ctx.shadowBlur = G.CFG.render.glow ? blur * G.DEV.glow : 0;
   }
+  // Four fine corners. The same mark frames a new call and a chosen target.
+  function brackets(ctx, half, leg) {
+    ctx.beginPath();
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      ctx.moveTo(x * half, y * (half - leg));
+      ctx.lineTo(x * half, y * half);
+      ctx.lineTo(x * (half - leg), y * half);
+    }
+    ctx.stroke();
+  }
+
+  // Lock on to a new caller in three beats: close the corners, set the range
+  // ticks, name the ship. Then clear the view.
+  function drawAcquired(game, ctx) {
+    const call = game.acquired;
+    if (!call) return;
+    const t = game.time - call.at, hold = 2.8;
+    if (t < 0 || t >= hold) {
+      game.acquired = null;
+      return;
+    }
+    const at = screen(game, call.source), still = G.DEV.reducedMotion;
+    const close = still ? 1 : 1 - (1 - Math.min(1, t / .45)) ** 3;
+    ctx.save();
+    ctx.translate(Math.round(G.util.clamp(at.x, 32, game.iw - 32)), Math.round(G.util.clamp(at.y, 72, game.ih - 72)));
+    glow(ctx, teal, 2);
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = Math.min(1, (hold - t) / .5) * (.35 + .6 * close);
+    brackets(ctx, 30 - 17 * close, 5);
+    if (still || t > .45) {
+      for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) ctx.fillRect(x * 17 - (x ? 2 : .5), y * 17 - (y ? 2 : .5), x ? 4 : 1, y ? 4 : 1);
+    }
+    if (still || t > .62) {
+      ctx.shadowBlur = 0;
+      ctx.font = "bold 9px monospace";
+      ctx.textAlign = "center";
+      const label = call.source === game.mission.bot ? "04" : name(game, call.source.id);
+      const width = label.length * 5.5 + 7;
+      ctx.fillStyle = "rgba(12,8,4,.86)";
+      ctx.fillRect(-width / 2, 22, width, 12);
+      ctx.fillStyle = teal;
+      ctx.fillText(label, 0, 31);
+    }
+    ctx.restore();
+  }
+
   function drawBot(ctx, x, y, scale) {
     ctx.save();
     ctx.translate(x, y);
@@ -452,6 +656,7 @@
       }
       drawBot(ctx, bot.x, bot.y, s);
     }
+    drawAcquired(game, ctx);
     const call = game.signal;
     if (call?.origin && !G.DEV.reducedMotion) {
       const t = (game.time - call.at) / 1.25;
@@ -473,15 +678,15 @@
     const pilot = screen(game, game.player);
     for (const id of home ? ["home"] : guidance(game).targets) {
       const target = id === "home" ? game.base : id === "search" ? searchTarget(game) :
-        id === "rescue" ? game.mission.bot : id === "outpost" ? game.mission.outpost : id === "crystal" ? game.world.crystalTarget() : game.world.sites[id];
+        id === "rescue" ? game.mission.bot : id === "outpost" ? outpostTarget(game) : id === "crystal" ? game.world.crystalTarget() : game.world.sites[id];
       if (!target) continue;
       const pos = screen(game, target);
       const dx = pos.x - pilot.x, dy = pos.y - pilot.y;
       const d = Math.hypot(dx, dy);
       if (d < 26) continue;
       const color = id === "home" ? gold : id === "crystal" ? paper : teal;
-      const name = { home: "HOME", crystal: "CRYSTAL", rescue: "04", search: "SIGNAL", outpost: "OUTPOST" }[id];
-      const width = name.length * 5.5 + 9;
+      const label = { home: "HOME", crystal: "CRYSTAL", rescue: "04" }[id] || name(game, target.id);
+      const width = label.length * 5.5 + 9;
       const margin = width / 2 + 4;
       const reach = Math.min(1, 127 / d,
         (dx > 0 ? game.iw - pilot.x - margin : pilot.x - margin) / Math.max(.01, Math.abs(dx)),
@@ -489,28 +694,35 @@
       ctx.save();
       ctx.translate(Math.round(pilot.x + dx * reach), Math.round(pilot.y + dy * reach));
       glow(ctx, color, 3);
-      ctx.save();
-      ctx.rotate(Math.atan2(dy, dx));
-      ctx.beginPath();
-      ctx.moveTo(-5, -4);
-      ctx.lineTo(6, 0);
-      ctx.lineTo(-5, 4);
-      ctx.lineTo(-2, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      if (reach === 1) {
+        ctx.lineWidth = 1;
+        brackets(ctx, 9, 4);
+      } else {
+        ctx.save();
+        ctx.rotate(Math.atan2(dy, dx));
+        ctx.beginPath();
+        ctx.moveTo(-5, -4);
+        ctx.lineTo(6, 0);
+        ctx.lineTo(-5, 4);
+        ctx.lineTo(-2, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       if (d > 60) {
-        const y = dy > 0 ? 15 : -15;
+        const y = dy > 0 ? 18 : -18;
         ctx.shadowBlur = 0;
         ctx.fillStyle = "rgba(12,8,4,.92)";
         ctx.fillRect(-width / 2, y - 7, width, 13);
         ctx.fillStyle = color;
+        for (const side of [-1, 1]) ctx.fillRect(side * width / 2 - .5, y - 3, 1, 5);
         ctx.font = "bold 9px monospace";
         ctx.textAlign = "center";
-        ctx.fillText(name, 0, y + 3);
+        ctx.fillText(label, 0, y + 3);
       }
       ctx.restore();
     }
   }
-  G.Expedition = { valid, reset, update, detach, tab, recommend, guidance, brief, rescueCost, onPurchase, searchTarget, recoverSignal, drawStation, drawSites, drawBearings };
+  G.Expedition = { valid, reset, update, detach, tab, recommend, guidance, brief, rescueCost, onPurchase, searchTarget,
+    outposts, contacts, hullLog, hullName: name, track, claimHull, recoverSignal, drawStation, drawSites, drawBearings };
 })(window.G);

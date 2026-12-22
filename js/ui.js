@@ -26,7 +26,10 @@
     open: false,
     panel: null,
     building: null,
+    page: null, // a dock tab can hold one deeper page, such as a single factory
     _toastTimer: 0,
+    resources,
+    balance,
   };
 
   // Funds are spendable on arrival. The two flight rows move the same amount
@@ -123,30 +126,47 @@
     const p = game.player, stats = game.stats;
     const dx = game.base.x - p.x, dy = game.base.y - p.y;
     const dist = Math.hypot(dx, dy), flight = Math.max(0, dist - stats.baseRange);
-    const keep = Math.pow(G.DEV.glide, 2);
-    const cruise = Math.min(stats.maxSpeed, stats.accel * keep / (30 * (1 - keep)));
-    const seconds = Math.ceil(flight / Math.max(1, cruise) + Math.PI / stats.turnRate + 0.25);
-    const blocked = !G.Route.direct(game);
-    if (blocked) {
-      const waypoint = G.Route?.home(game);
-      if (waypoint) return {
-        waypoint, seconds: waypoint.seconds, blocked: false,
-        danger: p.energy <= waypoint.seconds * (G.CFG.player.energyMove + p._augDrain) * 1.3,
-      };
+    const direct = G.Route.direct(game);
+    let waypoint = direct ? null : G.Route.home(game);
+    let blocked = !direct && !waypoint;
+    const time = (distance, verified) => Math.ceil(G.Route.flightSeconds(game, distance, verified) + Math.PI / stats.turnRate + .25);
+    let seconds = waypoint?.seconds ?? time(flight, direct);
+    // A selected home course and a tow always lead to the bank. Otherwise
+    // offer an earlier recharge only over a verified, unobstructed passage.
+    const m = game.mission;
+    let stop = null;
+    if (m?.rescued && m.pin !== "home" && (!m.towedHull || m.pin === "outpost")) {
+      const radius = G.CFG.structures.beaconTower.range * stats.sqrtI;
+      const stops = G.Expedition.outposts(game);
+      for (const site of stops) {
+        const pinned = m.pin === "outpost";
+        if (pinned && site.id !== (m.outpostId || stops[0].id)) continue;
+        const travel = time(Math.max(0, Math.hypot(site.x - p.x, site.y - p.y) - radius), true);
+        if (!pinned && !blocked && travel >= seconds) continue;
+        if (!G.Route.direct(game, site, radius)) continue;
+        waypoint = stop = site;
+        seconds = travel;
+        blocked = false;
+      }
     }
-    const power = G.CFG.player.energyMove + p._augDrain + (blocked ? G.CFG.player.energyLaser : 0);
-    return { blocked, seconds, danger: p.energy <= seconds * power * 1.3 };
+    const power = G.CFG.player.energyMove + p._augDrain + (blocked ? G.CFG.player.energyLaser : 0)
+      - G.Economy.passiveRecharge(game.state);
+    const reserve = G.DEV.infiniteEnergy ? 0 : seconds * Math.max(0, power) * 1.3;
+    return { waypoint, stop, blocked, seconds, reserve, danger: p.energy <= reserve };
   };
 
   UI.updateHUD = function (game) {
     const p = game.player, s = game.state, el = this.el;
     updateResources(game, el, this.panel === "cargo");
+    if (this.panel === "dock") G.Dock.tick(game);
     if (game.mission) {
       el.signal.hidden = !game.signal || this.open;
       if (game.signal) {
+        if (game.signal !== this._lastSignal && game.signal.radio) el.toast.classList.remove("show");
         el.signal.firstElementChild.textContent = game.signal.from;
         el.signal.lastElementChild.textContent = game.signal.line;
       }
+      this._lastSignal = game.signal;
     }
     document.body.classList.toggle("reduced-motion", G.DEV.reducedMotion);
     const goal = this.open ? null : game.firstTrip();
@@ -159,7 +179,7 @@
       else objective = "Mine ◆ · " + remaining + " more for Laser Power";
     } else if (goal === "home") objective = game.mission && !s.levels.homeNav ?
       "Laser Power ready · Choose Home on MAP" : "Return to BASE · Laser Power ready";
-    else if (goal === "fit") objective = (game.input.mode === "keyboard" ? "Press E" : "Open BUILD") + " · Fit Laser Power for " + price;
+    else if (goal === "fit") objective = (game.input.mode === "keyboard" ? "Press E" : game.mission ? "Open DOCK" : "Open BUILD") + " · Fit Laser Power for " + price;
     else if (game.mission && !this.open && !p.brownout) objective = G.Expedition.guidance(game).text;
     if (G.practice && !this.open) {
       objective = game.input.mode === "keyboard" ? "PRACTICE · W to fly · A/D to cut" : "PRACTICE · Short drag to cut · Extend to fly";
@@ -181,7 +201,8 @@
           const estimate = this.homeEstimate(game);
           game.homeTurn = estimate.waypoint || null;
           danger = estimate.danger;
-          const via = estimate.waypoint ? "Home via tunnel" : "Home";
+          const via = estimate.stop ? G.Expedition.hullName(game, estimate.stop.id) + " · Recharge" :
+            estimate.waypoint ? "Home via tunnel" : "Home";
           message = (danger ? "Turn back · " : "") +
             (estimate.blocked ? "Home · Route unclear" : via + " ~" + estimate.seconds + "s");
         }
@@ -197,7 +218,7 @@
     const el = this.el;
     el.modal.classList.add("show");
     el.title.textContent = title;
-    el.bank.hidden = !["base", "shipyard", "factory"].includes(this.panel);
+    el.bank.hidden = !["dock", "base", "shipyard", "factory"].includes(this.panel);
     for (const node of [el.help, el.settings, el.build, el.instruments]) node.inert = true;
     el.close.focus({ preventScroll: true });
     this.updateHUD(game);
@@ -209,9 +230,11 @@
     game.input.reset();
     game.settleCargo();
     this.open = true;
-    this.panel = panel;
     this.building = building;
-    this.tab = panel === "base" ? G.Expedition.tab(game) : null;
+    // The central campaign has one dock. Every building opens its own part of it.
+    if (game.mission && ["base", "shipyard", "factory"].includes(panel)) return G.Dock.open(game, panel, building);
+    this.panel = panel;
+    this.tab = panel === "base" ? "ship" : null;
     this._show({ cargo: "CARGO & STORAGE", base: "COMMAND BASE", shipyard: "SHIPYARD", factory: "FACTORY", tow: "EMERGENCY TOW" }[panel], game);
   };
 
@@ -243,7 +266,9 @@
   };
 
   UI.close = function () {
+    if (this.panel === "dock") G.Dock.close();
     this.open = false;
+    this.page = null;
     this.panel = null;
     this.building = null;
     this._confirmReset = false;
@@ -270,6 +295,8 @@
       const id = t.id;
       b.addEventListener("click", () => {
         this.tab = id;
+        this.page = null;
+        if (this.panel === "dock") G.Dock.arrive(game);
         this.refresh(game);
         this.el.list.scrollTop = 0;
         this.el.tabs.querySelector(".active").focus({ preventScroll: true });
@@ -291,6 +318,8 @@
       this.el.bank.classList.toggle("deposit", !!game.haul);
     }
 
+    if (this.panel === "dock") return G.Dock.render(game);
+
     if (this.panel === "cargo") {
       this.renderTabs(null);
       list.innerHTML = '<table class="manifest"><thead><tr><th>Resource</th><th>On ship</th><th>At base</th></tr></thead><tbody>' +
@@ -306,7 +335,8 @@
       this.renderTabs(null);
       const loss = G.CFG.player.towCargoLoss;
       this.el.sub.textContent = "Lose " + Math.round(loss * 100) + "% of carried ore. " +
-        (game.mission?.linked ? "04 will wait here. Return to its signal to relink." : "Your bank and equipment stay safe.");
+        (game.mission?.linked ? "04 will wait here. Return to its signal to relink." :
+          game.mission?.towedHull ? "The charger stays at its wreck. Reconnect there to try again." : "Your bank and equipment stay safe.");
       const cost = document.createElement("div");
       cost.className = "tow-cost";
       const cargo = game.player.cargo;
@@ -376,7 +406,7 @@
       if (game.shipyard) tabs.push({ id: "yard", name: "Shipyard" });
       this.renderTabs(tabs, game);
       const bots = game.factories.reduce((n, f) => n + f.bots.length, 0);
-      this.el.sub.textContent = game.mission ? G.Expedition.brief(game) : "Mining bots · " + bots;
+      this.el.sub.textContent = "Mining bots · " + bots;
       if (this.tab === "yard") {
         this._renderAugments(game, list);
         return;
@@ -389,10 +419,7 @@
       defsKey = "factory";
     }
 
-    const offers = Eco.UPGRADES[defsKey];
-    const focus = G.Expedition.recommend(game);
-    const sorted = focus ? offers.slice().sort((a, b) => Number(b.id === focus) - Number(a.id === focus)) : offers;
-    for (const def of sorted) {
+    for (const def of Eco.UPGRADES[defsKey]) {
       if (def.dev && !G.DEV[def.dev]) continue;
       const level = (isFactory ? this.building.levels : s.levels)[def.id] || 0;
       const structure = defsKey === "structures";
@@ -591,20 +618,9 @@
 
   UI._addOffer = function (game, list, offer) {
     const status = this.shopOffer(game.state, offer);
-    const priority = offer.id === G.Expedition.recommend(game) && !offer.owned;
-    if (status.kind === "ready" && !priority && game.mission && !game.stats.plasmaDrill &&
-        game.state.levels.laserPower && !["plasmaDrill", "shipyard"].includes(offer.id)) {
-      const budget = G.Expedition.rescueCost(game);
-      if (game.state.minerals >= budget.minerals && game.state.crystals >= budget.crystals &&
-          (game.state.minerals - offer.cost.minerals < budget.minerals ||
-           game.state.crystals - (offer.cost.crystals || 0) < budget.crystals)) {
-        status.reason = "Spends part of your drill budget";
-      }
-    }
     const row = document.createElement("button");
     row.className = "upg offer " + status.kind;
     row.dataset.offer = offer.id;
-    if (priority) row.classList.add("recommended");
     row.disabled = status.kind !== "ready";
     const prices = [];
     if (!offer.owned && !offer.locked) {
@@ -618,7 +634,7 @@
     const details = offer.details ? ' <span class="upg-lvl">' + offer.details + "</span>" : "";
     const reason = status.reason ? '<span class="offer-reason">' + status.reason + "</span>" : "";
     row.innerHTML =
-      '<span class="upg-main"><span class="upg-name">' + offer.name + details + (priority ? ' <span class="upg-tip">Suggested</span>' : '') + "</span>" +
+      '<span class="upg-main"><span class="upg-name">' + offer.name + details + "</span>" +
       '<span class="upg-desc">' + offer.description + "</span>" + reason + "</span>" +
       '<span class="upg-cost">' + (prices.length ? '<span class="prices">' + prices.join("") + "</span>" : "") +
       '<span class="offer-action">' + status.label + "</span></span>";
@@ -626,10 +642,8 @@
       row.addEventListener("click", () => {
         const scroll = list.scrollTop;
         if (!offer.buy()) return;
-        const newYard = game.mission && this.panel === "base" && offer.id === "shipyard";
-        if (newYard) this.tab = "yard";
         this.refresh(game);
-        list.scrollTop = newYard ? 0 : scroll;
+        list.scrollTop = scroll;
         const next = list.querySelector('[data-offer="' + offer.id + '"]:enabled');
         (next || this.el.tabs.querySelector(".active") || this.el.close).focus({ preventScroll: true });
       });
@@ -639,9 +653,7 @@
 
   UI._renderAugments = function (game, list) {
     let missingSchematics = false;
-    const offers = game.mission && !game.stats.plasmaDrill ?
-      Eco.AUGMENTS.slice().sort((a, b) => Number(b.id === "plasmaDrill") - Number(a.id === "plasmaDrill")) : Eco.AUGMENTS;
-    for (const a of offers) {
+    for (const a of Eco.AUGMENTS) {
       if (!Eco.augmentUnlocked(game.state, a)) {
         missingSchematics = true;
         continue;
@@ -665,6 +677,9 @@
   };
 
   UI.toast = function (msg, ms) {
+    // Purchases already have an inline receipt. Never let a hidden dock
+    // toast obscure the first radio message after launch.
+    if (this.panel === "dock" && this.open) return;
     this.el.toast.textContent = msg;
     this.el.toast.classList.add("show");
     clearTimeout(this._toastTimer);

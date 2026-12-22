@@ -71,6 +71,16 @@
     return clear(game, p, { x: base.x + (p.x - base.x) * k, y: base.y + (p.y - base.y) * k });
   }
 
+  // Price only the straight part of a verified leg for cruise. Leave room
+  // for the ramp, the beam's look-ahead and settling after a change of heading.
+  function flightSeconds(game, length, clearLane = true) {
+    const s = game.stats, keep = G.DEV.glide ** 2;
+    const speed = Math.max(1, Math.min(s.maxSpeed, s.accel * keep / (30 * (1 - keep))));
+    if (!clearLane || !s.cruiseDrive) return length / speed;
+    const slow = Math.min(length, 2 * speed + s.laserRange + s.playerRadius);
+    return slow / speed + (length - slow) / Math.min(s.maxSpeed, speed * 1.65);
+  }
+
   function home(game) {
     const route = trails.get(game), p = game.player, base = game.base, s = game.stats;
     if (!route || route.world !== game.world || direct(game)) return null;
@@ -82,21 +92,19 @@
     let i = points.findIndex(point => clear(game, p, point));
     const target = points[i];
     if (!target || distance(p, target) < 0.01) return null;
-    let length = distance(p, target), turns = Math.PI;
+    let flight = flightSeconds(game, distance(p, target)), turns = Math.PI;
     let angle = Math.atan2(target.y - p.y, target.x - p.x);
     for (; i > 0; i--) {
       const a = points[i], b = points[i - 1];
       if (!clear(game, a, b)) return null;
-      length += distance(a, b);
+      flight += flightSeconds(game, distance(a, b));
       const next = Math.atan2(b.y - a.y, b.x - a.x);
       turns += Math.abs(Math.atan2(Math.sin(next - angle), Math.cos(next - angle)));
       angle = next;
     }
     // Match the 30 Hz direct-flight estimate, allowing a full initial reversal
     // and a little settling time at each right angle.
-    const keep = G.DEV.glide ** 2;
-    const cruise = Math.min(s.maxSpeed, s.accel * keep / (30 * (1 - keep)));
-    const seconds = Math.ceil(length / Math.max(1, cruise) + turns / s.turnRate + 0.25 * turns / Math.PI);
+    const seconds = Math.ceil(flight + turns / s.turnRate + 0.25 * turns / Math.PI);
     return { x: target.x, y: target.y, seconds };
   }
 
@@ -115,5 +123,5 @@
     trails.set(game, { world: game.world, points });
   }
 
-  G.Route = { record, home, direct, reset, snapshot, restore };
+  G.Route = { record, home, direct, flightSeconds, reset, snapshot, restore };
 })(window.G);

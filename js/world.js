@@ -255,7 +255,7 @@
 
   // Apply after wreck placement so the new opening never changes wreck identities.
   // On reload, the saved density replaces these cells, preserving every previous cut.
-  World.prototype.placeStarterSeam = function () {
+  World.prototype.placeStarterSeam = function (glassSeam = true) {
     const bp = this.basePos(), spec = this.cfg.starter;
     const mid = Math.round((bp.x + this.radius) / this.cell);
     const start = Math.round((bp.y + this.radius) / this.cell);
@@ -280,8 +280,49 @@
     // This is the final generation step, after placing every wreck and seal.
     // Save only blocks that differ from this reproducible unmined world.
     if (this.generator === 35) {
+      if (glassSeam) this.placeGlassSeam();
       this.initialDensity = new Uint8Array(this.density.length);
       for (let i = 0; i < this.density.length; i++) this.initialDensity[i] = Math.round(this.density[i] * 255);
+    }
+  };
+
+  // A slanted seam on the lip of 04's chamber catches a bank shot. It is
+  // normal ore, paid only when actually cut. Keep the approach and the
+  // glass annulus distinct, even on seeds where a facet faces sideways.
+  World.prototype.placeGlassSeam = function () {
+    const { x, y } = this.sites.rescue;
+    const length = Math.hypot(x, y), ux = x / length, uy = y / length;
+    const glass = this.firstObsidian(x - 132 * ux, y - 132 * uy, x, y);
+    if (!glass) return;
+    const sign = Math.sign(ux);
+    const cx = Math.round((glass.x + this.radius) / this.cell);
+    const cy = Math.round((glass.y + this.radius) / this.cell);
+    const candidates = [];
+    for (let j = cy - 8; j <= cy + 8; j++) {
+      for (let i = cx - 8; i <= cx + 8; i++) {
+        const id = this.idx(i, j);
+        if (this.obsidian[id]) continue;
+        const dx = this.worldX(i) - glass.x, dy = this.worldY(j) - glass.y;
+        const back = -dx * ux - dy * uy, side = sign * (dx * uy - dy * ux);
+        if (back < 0 || back > 48 || Math.abs(side) > 47) continue;
+        // Open the near face enough for a reflected ray to travel sideways.
+        if (Math.abs(side) < 26 && back < 32) {
+          this.solidTotal -= this.density[id];
+          this.density[id] = 0;
+        }
+        if (side > 14 && Math.hypot(back, side) < 51) {
+          candidates.push({ id, score: Math.abs(side - (22 + back * .42)) + .42 * Math.abs(back - 20) });
+        }
+      }
+    }
+    this.reflectCells = new Set();
+    for (const { id } of candidates.sort((a, b) => a.score - b.score).slice(0, 10)) {
+      this.reflectCells.add(id);
+      this.solidTotal += .94 - this.density[id];
+      this.density[id] = .94;
+      this.richness[id] = .658;
+      this.vein[id] = 1;
+      this.crystal[id] = this.special[id] = 0;
     }
   };
 
@@ -396,7 +437,7 @@
         const dd = U.dist2(wx, wy, cx, cy);
         if (dd > r2) continue;
         const id = j * P + i;
-        if (helper && (this.starter?.cells.has(id) || this.crystalCells?.has(id))) continue;
+        if (helper && (this.starter?.cells.has(id) || this.crystalCells?.has(id) || this.reflectCells?.has(id))) continue;
         const cur = this.density[id];
         if (cur <= 0) continue;
         const isObs = this.obsidian[id] === 1;

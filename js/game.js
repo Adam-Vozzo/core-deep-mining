@@ -45,7 +45,11 @@
     G.UI.showSaveStatus(G.Save.status);
 
     this.resize();
-    if (this.mission) G.Chart?.init(this);
+    if (this.mission) {
+      G.Chart?.init(this);
+      G.UI.el.build.textContent = "☰ DOCK";
+      G.UI.el.build.setAttribute("aria-label", "Open dock");
+    }
     window.addEventListener("resize", () => this.resize());
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
@@ -67,6 +71,7 @@
   };
 
   Game.prototype.startNew = function (seed = (Math.random() * 1e9) >>> 0) {
+    this._towTrail = null;
     this.haul = null;
     G.Route?.reset(this);
     this.world = new G.World(G.practice ? 404 : seed, G.outward && !G.practice ? 35 : 31);
@@ -131,6 +136,7 @@
   };
 
   Game.prototype.loadFrom = function (data) {
+    this._towTrail = null;
     this.haul = null;
     G.Route?.reset(this);
     if (data.dev) {
@@ -158,7 +164,7 @@
     // fresh terrain BEFORE the saved density overwrites it, so seal shells
     // the player has already drilled stay drilled.
     this.genWrecks(data.wrecksSalvaged, data.salvagedIds);
-    if (data.generator === 32 || data.generator === 35) this.world.placeStarterSeam();
+    if (data.generator === 32 || data.generator === 35) this.world.placeStarterSeam(data.glassSeam === true);
     if (data.density) G.Save.applyDensity(this.world, data.density, data.v);
     if (typeof data.removed === "number") this.world.removedTotal = data.removed;
     const bp = this.world.basePos();
@@ -202,6 +208,20 @@
     this._intake = null;
     this.botIncomeEMA = data.botIncome || 0;
     G.Expedition.reset(this, data);
+    if (this.mission) {
+      this.factories.forEach((f, i) => {
+        // Retire each ineffective drill level exactly once, at its original cost.
+        const levels = f.levels.botPower;
+        for (let n = 0; n < levels; n++) {
+          const paid = Eco.cost("botPower", n);
+          if (!Number.isFinite(this.state.minerals + paid.minerals)) break;
+          this.addResources(paid.minerals, paid.crystals, paid.catalyst, false);
+        }
+        f.levels.botPower = 0;
+        f.recompute(this.stats.influence);
+        G.Jobs?.restore(this, f, data.factories[i].jobs);
+      });
+    }
     // (Offline/idle income was cut — wrong genre. The world waits for you.)
   };
 
@@ -225,6 +245,12 @@
   Game.prototype.buildPad = function (kind) {
     const p = this.player, b = this.base, scale = this.stats.sqrtI;
     const occupied = this.buildings().concat(this.structures);
+    // Preserve one usable socket until the rescue project has a yard.
+    // Never move a structure inherited from an older save.
+    if (this.mission && !this.shipyard && kind !== "shipyard") {
+      const reserved = this.buildPad("shipyard");
+      if (reserved) occupied.push(reserved);
+    }
     const free = (x, y) => occupied.every((item) => U.dist(x, y, item.x, item.y) >= 58 * scale);
     if (U.dist(p.x, p.y, b.x, b.y) <= this.stats.baseRange && free(p.x, p.y)) return p;
     for (const radius of [64, 132]) {
@@ -239,6 +265,8 @@
   };
 
   Game.prototype.buyUpgrade = function (id, building) {
+    if (Eco.SUSPENDED_UPGRADES.includes(id)) return false;
+    const before = this.stats.energyMax;
     const pad = Eco.STRUCTURE_IDS.includes(id) ? this.buildPad(id) : undefined;
     if (pad === null) {
       G.UI.toast("No free pad. Move to an open spot in BASE range.", 3000);
@@ -284,6 +312,7 @@
       this.state.levels[id]++;
     }
     this.recomputeStats();
+    if (this.mission && this.player.nearBase && id === "energyCap") this.player.energy += this.stats.energyMax - before;
     if (this.haul) this.haul.spent = true;
     if (this.mission) G.Expedition.onPurchase(this, id);
     G.Audio?.upgrade();
@@ -295,7 +324,44 @@
     return true;
   };
 
+  Game.prototype.setEquipment = function (id, level) {
+    if (!this.player.nearBase || !Eco.setActive(this.state, id, level)) return false;
+    this.recomputeStats();
+    G.Audio?.upgrade();
+    G.UI.updateHUD(this);
+    return true;
+  };
+
+  // One checkout, one receipt. Validate the combined price and pad before
+  // placing the arm so a failed attempt can never strand half a project.
+  Game.prototype.buyDrillProject = function () {
+    if (!this.mission || !this.player.nearBase || Eco.augmentLevel(this.state, "plasmaDrill")) return false;
+    const cost = G.Expedition.rescueCost(this);
+    if (!Eco.canPay(this.state, cost)) return false;
+    if (!this.shipyard) {
+      const pad = this.buildPad("shipyard");
+      if (!pad) {
+        G.UI.toast("No free shipyard pad in BASE range.", 3000);
+        return false;
+      }
+      this.world.clearCircle(pad.x, pad.y, 22 * this.stats.sqrtI);
+      this.shipyard = new G.Shipyard(pad.x, pad.y);
+      this.state.levels.shipyard = 1;
+    }
+    Eco.pay(this.state, cost);
+    this.state.augments.plasmaDrill = true;
+    if (this.haul) this.haul.spent = true;
+    this.recomputeStats();
+    G.Expedition.onPurchase(this, "plasmaDrill");
+    G.Audio?.upgrade();
+    G.UI.updateHUD(this);
+    G.UI.toast("Plasma Drill fitted · Cut through violet glass", 2800);
+    return true;
+  };
+
   Game.prototype.buyAugment = function (id) {
+    if (this.mission && (!this.shipyard || !this.player.nearBase || (id === "compass" && !this.mission.rescued))) return false;
+    const before = this.stats.energyMax;
     const def = Eco.augmentDef(id);
     if (!def || !Eco.augmentUnlocked(this.state, def)) return false; // special must be salvaged first
     const max = Eco.augmentMax(def);
@@ -305,9 +371,11 @@
     if (!Eco.canPay(this.state, cost)) return false;
     Eco.pay(this.state, cost);
     this.state.augments[id] = max > 1 ? level + 1 : true;
+    Eco.setActive(this.state, id, level + 1);
     if (this.haul) this.haul.spent = true;
     if (this.mission) G.Expedition.onPurchase(this, id);
     this.recomputeStats();
+    if (this.mission && this.player.nearBase && id === "reserveCells") this.player.energy += this.stats.energyMax - before;
     G.Audio?.upgrade();
     G.UI.updateHUD(this);
     const ROM = ["I", "II", "III", "IV", "V"];
@@ -319,7 +387,7 @@
   // Salvage value scales with depth: the deep, sealed wrecks pay the most.
   Game.prototype.salvageWreck = function (wr) {
     if (!this.canSalvage(wr, this.player.x, this.player.y)) return;
-    if (this.mission) G.Expedition.recoverSignal(this, wr);
+    if (this.mission) return G.Salvage.hook(this, wr);
     wr.salvaged = true;
     const r = CFG.wreck.reward;
     const mult = 0.6 + 1.6 * this.world.depthAt(wr.x, wr.y);
@@ -339,6 +407,8 @@
   Game.prototype.emergencyTow = function () {
     if (!this.towAvailable()) return;
     if (this.mission?.linked) G.Expedition.detach(this);
+    const dropped = this.mission?.towedHull;
+    if (dropped) G.Salvage.drop(this);
     const p = this.player,
       c = p.cargo;
     const loss = CFG.player.towCargoLoss;
@@ -355,7 +425,8 @@
     if (this.mission) G.Chart?.record(this);
     this.settleCargo();
     this.cam.snap(p.x, p.y, this.stats.influence, this.iw, this.ih);
-    G.UI.toast("Towed to BASE · " + Math.round(loss * 100) + "% of carried ore lost", 3200);
+    G.UI.toast("Towed to BASE · " + Math.round(loss * 100) + "% of carried ore lost" +
+      (dropped ? " · Charger left at " + G.Expedition.hullName(this, dropped.id) : ""), 4000);
   };
 
   // Throttled hint when the laser glances off obsidian without the drill.
@@ -365,7 +436,8 @@
     if (this._obsHintT != null && this.time - this._obsHintT < 18) return;
     this._obsHintT = this.time;
     if (G.practice) return G.UI.toast("Glass reflects your beam · Turn to aim the bounce", 3000);
-    G.UI.toast("Obsidian reflects your beam. Fit the Plasma Drill at the Shipyard to cut through.", 4200);
+    const stored = Eco.augmentLevel(this.state, "plasmaDrill");
+    G.UI.toast("Glass reflects the beam · " + (stored ? "Refit your stored drill for free" : "Fit the Plasma Drill at home to cut through"), 3800);
   };
 
   // Nearest unmined Catalyst vein to a point (cell scan, capped). For the
@@ -375,7 +447,7 @@
       T = G.CFG.world.threshold;
     const gi = Math.round((x + w.radius) / w.cell);
     const gj = Math.round((y + w.radius) / w.cell);
-    const RAD = 80; // cells
+    const RAD = this.mission ? Math.ceil(this.stats.scannerRange / w.cell) : 80;
     let best = null,
       bd = Infinity;
     for (let dj = -RAD; dj <= RAD; dj++) {
@@ -387,7 +459,7 @@
         const id = j * w.P + i;
         if (w.special[id] && w.density[id] > T) {
           const d = di * di + dj * dj;
-          if (d < bd) {
+          if (d < bd && (!this.mission || U.dist(x, y, w.worldX(i), w.worldY(j)) <= this.stats.scannerRange)) {
             bd = d;
             best = { x: w.worldX(i), y: w.worldY(j) };
           }
@@ -402,7 +474,7 @@
     fac.recompute(this.stats.influence);
     this.world.clearCircle(x, y, 22 * this.stats.sqrtI);
     this.factories.push(fac);
-    G.UI.toast("Factory deployed. It assembles & upgrades its own bots.", 3000);
+    G.UI.toast(this.mission ? "Factory online · Assign a job in Station" : "Factory deployed.", 3000);
   };
 
   // (Ascend/prestige was cut — wrong genre fit. The world persists.)
@@ -635,7 +707,7 @@
     const siphon = !pl.brownout && Eco.ownsAugment(this.state, "siphon");
     const tractor = !pl.brownout && Eco.ownsAugment(this.state, "tractor");
     const range = CFG.pickup.pullRange * this.stats.sqrtI * G.DEV.pickupRange * (tractor ? 2 : 1);
-    const r2 = siphon ? Infinity : range * range;
+    const r2 = siphon ? (this.mission ? Math.max(range, 420) ** 2 : Infinity) : range * range;
     // Ore Depot (try-it structure): collects loose pickups within a wide radius
     // and banks them directly to state (skips the cargo path).
     const dcfg = CFG.structures && CFG.structures.depot;
@@ -669,6 +741,7 @@
       pk.cd -= dt;
       const room = pl.cargoRoom();
       if (room > 0.01 && pk.cd <= 0 && U.dist2(pk.x, pk.y, pl.x, pl.y) <= r2) {
+        if (siphon && this.mission && !G.Route.direct(this, pk, 0)) continue;
         const chunk = Math.min(tot, room, this.stats.cargoCapacity * CFG.pickup.chunk);
         const f = chunk / tot;
         const m = pk.m * f,
@@ -717,10 +790,12 @@
     return !wr.salvaged && this.world.densityAt(wr.x, wr.y) <= this.world.cfg.threshold;
   };
   Game.prototype.canSalvage = function (wr, x, y) {
+    if (this.mission?.linked || this.mission?.towedHull) return false;
     return U.dist(x, y, wr.x, wr.y) <= CFG.wreck.salvageRange * this.stats.sqrtI &&
       this.wreckExposed(wr) && !this.world.obsidianBetween(x, y, wr.x, wr.y);
   };
   Game.prototype._nearestBuilding = function (x, y) {
+    if (this.mission) return U.dist(x, y, this.base.x, this.base.y) <= this.stats.baseRange ? this.base : null;
     let best = null,
       bd = Infinity;
     for (const b of this.buildings()) {
@@ -806,6 +881,10 @@
         }
       }
       if (hit) {
+        if (this.mission && !this.player.nearBase) {
+          G.UI.toast("Enter the home ring to open the dock.", 2200);
+          continue;
+        }
         if (U.dist(this.player.x, this.player.y, hit.x, hit.y) <= this.interactRadius(hit)) {
           G.UI.openPanel(hit.panel, hit, this);
         } else {
@@ -839,12 +918,16 @@
       this._pulseActive = 0;
     }
     this.base.update(dt);
-    if (!frozen) for (const f of this.factories) f.update(dt, this);
+    if (!frozen) for (const f of this.factories) {
+      if (this.mission && G.Jobs) G.Jobs.update(this, f, dt);
+      else f.update(dt, this);
+    }
     if (this.structures) for (const st of this.structures) st.update(dt);
     if (!frozen) {
       this.player.update(dt, this.input, this.stats, this.world, this);
       this.updatePickups(dt);
       if (this.mission) {
+        G.Salvage.update(this);
         G.Expedition.update(this, dt);
         G.Chart?.record(this);
       }
@@ -852,7 +935,10 @@
       this.player.energy = Math.min(this.stats.energyMax, this.player.energy + this.stats.recharge * G.DEV.recharge * dt);
     }
     this.settleCargo();
-    if (!frozen) G.Route?.record(this);
+    if (!frozen) {
+      G.Route?.record(this);
+      if (this.mission) G.Jobs?.record(this);
+    }
     G.Audio?.update(dt, this, frozen);
     G.Effects.updateHaul(this, dt);
     this.updateParticles(dt);
@@ -880,6 +966,7 @@
       this._lastNearBase = this.player.nearBase;
       G.UI.setBuildEnabled(this.player.nearBase && !G.practice);
       G.UI.updateHUD(this);
+      if (this.mission) G.Avionics?.update?.(this);
     }
     // Trip clock (for tuning the expedition rhythm): time spent away from base
     // per round trip. Surfaced in the dev FPS readout.
@@ -979,6 +1066,7 @@
     if (G.DEV.parallaxStars) this.drawParallax(ctx, iw, ih);
     this.world.render(ctx, this.cam, iw, ih, this.time, scan, false, light);
     this.drawWrecks(ctx, iw, ih);
+    if (this.mission) G.Salvage.draw(this, ctx, iw, ih);
     this.drawPickups(ctx, iw, ih);
     if (G.DEV.grid) this.drawGrid(ctx, iw, ih, light); // over terrain, under the ship
     if (light) G.Regions.rim(this.world, ctx, this.cam, iw, ih);
@@ -994,6 +1082,7 @@
     this.drawBeam(ctx, iw, ih);
     this.drawShip(ctx, iw, ih);
     if (this.mission) G.Expedition.drawBearings(this, ctx);
+    if (this.mission) G.Avionics?.draw(this, ctx, iw, ih);
     ctx.restore();
 
     // depth haze (dev): world-anchored radial darkening toward the planet's
@@ -1706,7 +1795,7 @@
     }
     if (owns("compass") && !p.brownout) {
       let closest = null, distance = Infinity;
-      for (const wreck of this.wrecks) {
+      for (const wreck of this.mission ? G.Expedition.contacts(this) : this.wrecks) {
         if (wreck.salvaged) continue;
         const d = U.dist2(p.x, p.y, wreck.x, wreck.y);
         if (d < distance) {
@@ -1716,7 +1805,8 @@
       }
       if (closest) this._compass(ctx, sp.x, sp.y, rc * 1.35, Math.atan2(closest.y - p.y, closest.x - p.x), COL.crystal);
     }
-    if (owns("resonance") && !p.brownout && this.compassCatalyst) {
+    if (owns("resonance") && !p.brownout && this.compassCatalyst &&
+        (!this.mission || U.dist(p.x, p.y, this.compassCatalyst.x, this.compassCatalyst.y) <= this.stats.scannerRange)) {
       const cs = cam.worldToScreen(this.compassCatalyst.x, this.compassCatalyst.y, iw, ih);
       this._compass(ctx, sp.x, sp.y, rc * 0.82, Math.atan2(cs.y - sp.y, cs.x - sp.x), COL.catalyst);
     }

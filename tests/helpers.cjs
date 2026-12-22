@@ -2,7 +2,7 @@
 global.window = globalThis;
 // The existing b31–34 tests exercise the rim profile. Centre tests supply their URL first.
 global.location ??= { search: "?rim=1" };
-for (const name of ["util", "config", "world", "regions", "camera", "input", "economy", "entities", "effects", "route", "expedition", "save", "ui", "game"]) {
+for (const name of ["util", "config", "world", "regions", "camera", "input", "economy", "entities", "effects", "route", "expedition", "salvage", "jobs", "save", "ui", "game"]) {
   require("../js/" + name + ".js");
 }
 const G = window.G;

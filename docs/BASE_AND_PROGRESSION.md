@@ -1,6 +1,8 @@
 # CORE · Build a way home
 
-**Design proposal against b40**  /  [Try the dock](dock-study.html)  /  [Roadmap](../ROADMAP.md)  /  [Campaign](GAME_DESIGN.md)
+**Original review of b40**  /  [Playable b41 changes and test notes](B41_DOCK_AND_FLIGHT.md)  /  [Earlier dock study](dock-study.html)  /  [Roadmap](../ROADMAP.md)  /  [Campaign](GAME_DESIGN.md)
+
+The first three stages below have playable implementations in b41. The audit describes the b40 baseline. Catalogue consolidation, freight, economy recovery and the player acceptance checks remain open.
 
 **Make the next trip the unit of progression.** Give the pilot a reason to cut a particular tunnel, a reason to improve it and someone who will use it. Let the central station fill up with the ships, tools and traffic the pilot brought back.
 
@@ -8,9 +10,9 @@ The best opportunity is the first apparently wasted trip. A pilot comes home wit
 
 **Scope.** Cruise Drive is live in b40 for 80 minerals under BASE → Ship. Existing b39 pilots who rescued 04 retain it. The rest of this document is a proposal. The [interactive study](dock-study.html) uses illustrative trips, a simplified route drawing and local, reversible purchases. Its starting balance is rounded from seed 73. It cannot access a game save.
 
-## What the current game rewards
+## What the b40 baseline rewarded
 
-Reproduce the baseline with `node tools/progression-audit.cjs` from the project root. The [audit](../tools/progression-audit.cjs) steers the real ship at 60 Hz on ten fixed seeds. It compares direct mining-first flights, enters the 150u home ring, then records banked cargo. It omits human search time, mistakes and optional detours. Use these results to tune the economy. Measuring completion rates requires player sessions.
+The table records checkpoint `fa0a533`. Run `node tools/progression-audit.cjs` there to reproduce the old factory comparison. In b41 the [audit](../tools/progression-audit.cjs) steers the real ship at 60 Hz on the same ten seeds, checks stored scanners against the basic loadout and reconciles assigned jobs with their receipts. It compares direct mining-first flights, enters the 150u home ring, then records banked cargo. It omits human search time, mistakes and optional detours. Use these results to tune the economy. Measuring completion rates requires player sessions.
 
 | Decision tested | Observed in b40 | Design consequence |
 |---|---|---|

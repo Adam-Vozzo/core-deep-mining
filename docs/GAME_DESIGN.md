@@ -8,7 +8,7 @@
 
 CORE is a single-player mining adventure played with one hand. The last powered dock sits at the centre of an immense, fractured world. Pick a signal, work a seam, decide how much further you dare go and bring the haul back. The passages you cut survive every trip. Eventually someone bigger than you will need one.
 
-**What this document covers.** The b40 prototype tests the opening around a central BASE. The [roadmap](../ROADMAP.md) records what is playable and the [first expedition brief](CORE_DESIGN_PROMPT.md) governs the demo. This document describes the proposed premium game. Treat times, prices, dimensions and encounter counts as tuning targets. Keep faster solutions when players earn them.
+**What this document covers.** The b41 prototype tests the opening around a central BASE. The [roadmap](../ROADMAP.md) records what is playable and the [first expedition brief](CORE_DESIGN_PROMPT.md) governs the demo. This document describes the proposed premium game. Treat times, prices, dimensions and encounter counts as tuning targets. Keep faster solutions when players earn them.
 
 [World](#world) · [Campaign](#campaign) · [Flight and mining](#flight-and-mining) · [Power and rescue](#power-and-rescue) · [Economy](#economy) · [Presentation](#presentation) · [Persistence and replay](#persistence-and-replay) · [Release decisions](#release-decisions)
 
@@ -91,7 +91,7 @@ These figures include time spent deciding, exploring and learning. Never require
 
 **2 · The answering light.** Fly southeast or southwest according to 09’s message. Inside 340u the stranded ship sends two short notes and a long one. Its call quickens as the pilot approaches. A pulse shows the direction with sound off. At 135u the first clear sentence arrives. The pilot can scout first or arrive with a drill after mining crystals. The chart retains the fix when the call fades.
 
-The contact resolves into a lamp behind glass. Before the drill is fitted, the beam bounces off the seal and can cut a neighbouring wall. Turn to aim the second ray. Show the fitting that opens the seal. Return with the Plasma Drill. When the first hull-width gap opens, the little survey bot turns towards the ship. Fly close to link and lead 04 home. In b40, docking both ships extends wreck detection to 480u and lets a Factory restore a salvaged charger. In the proposed demo ending, a second cable lights. The tug's three pulses come through on the restored receiver. **“My drive's gone. Can you tow me home?”** The last intact part of the message identifies the freight line. End the demo with 04 beside the empty cable.
+The contact resolves into a lamp behind glass. Before the drill is fitted, the beam bounces off the seal and can cut a neighbouring wall. Turn to aim the second ray. Show the fitting that opens the seal. Return with the Plasma Drill. When the first hull-width gap opens, the little survey bot turns towards the ship. Fly close to link and lead 04 home. In b41, docking both ships extends wreck detection to 480u. Each charger towed home can power a stop at its own wreck once a Factory is built. In the proposed demo ending, a second cable lights. The tug's three pulses come through on the restored receiver. **“My drive's gone. Can you tow me home?”** The last intact part of the message identifies the freight line. End the demo with 04 beside the empty cable.
 
 #### Dark Gallery · another 15–30 minutes
 
@@ -138,7 +138,7 @@ All four are optional. Keep one small surprise near a regularly travelled line s
 
 ### Optional first outpost
 
-After 04 comes home, the pilot can search farther with the improved receiver. An approximate clock heading points towards an unsalvaged ship. The distress call registers its position at 480u. A Factory and the salvaged hull together restore a charging outpost. Either can come first. An early salvage keeps the site for later activation. The first Energy Capacity purchase adds 75 charge and helps the pilot reach the wreck with room to spare.
+After 04 comes home, the pilot can search farther with the improved receiver. An approximate clock heading points towards an unsalvaged ship. The distress call registers its position at 480u. Each call joins the log without replacing a chosen course. Recover the charger and tow it home. A Factory brings the original site online. Early deliveries stay in storage until 04 and a Factory are ready. The first Energy Capacity purchase adds 75 charge and helps the pilot reach the wreck with room to spare.
 
 Keep home safe. A timed raid would make a player turn around just as a long expedition pays off. Let a difficult decision happen away from home, where the player can choose to explore, lay a route or help a stranded ship. The value of construction is visible in how much farther the next trip can go.
 
@@ -202,7 +202,7 @@ The valuable decision is what to spend the next trip doing. Minerals fund the hu
 
 ### Prices to test
 
-The opening prices below apply to b40’s central campaign. The Floodlight already illuminates rock. Reflector puzzles, Thermal Shield and Gravity Stabiliser are planned for later chapters.
+The opening prices below apply to b41’s central campaign. The Floodlight already illuminates rock. Reflector puzzles, Thermal Shield and Gravity Stabiliser are planned for later chapters.
 
 | Purchase | Minerals | Crystals | Where it earns its cost |
 |---|---:|---:|---|
@@ -221,11 +221,11 @@ The opening prices below apply to b40’s central campaign. The Floodlight alrea
 
 **Planned economy protections for M2.** Reserve materials for a full-price mandatory fitting on the near side of its obstacle. Allow an early Factory purchase and a lost load. Simulate both careful and wasteful cutting. If accessible sources run out, offer a named recovery job at BASE that credits the outstanding recipe directly. Cap it at the measured shortfall, persist the award and make it unusable for unrelated purchases. Never require a random salvage drop.
 
-**What to test before adding upgrades.** Laser Power speeds ordinary cuts while the drill opens new routes. Ask pilots to explain that distinction after a ricochet. A full hold argues for cargo capacity. A narrow return margin argues for energy. The first Factory pays off most visibly once 04 can restore an outpost. Keep the purchase available early and warn when it would spend a funded drill budget. For the next shop pass, expose passive power costs alongside the benefit and test switching unused equipment off.
+**What to test before adding upgrades.** Laser Power speeds ordinary cuts while the drill opens new routes. Ask pilots to explain that distinction after a ricochet. A full hold argues for cargo capacity. A narrow return margin argues for energy. The first Factory pays off most visibly once 04 can restore an outpost. Keep the purchase available early and warn when it would spend a funded drill budget. Check whether power previews help pilots choose when to store unused equipment for free.
 
 ### Dock and workshop
 
-The [b40 upgrade review](BASE_AND_PROGRESSION.md) covers the current economy, a proposed consolidation of the equipment catalogue and the [interactive dock study](dock-study.html).
+The [b41 flight and dock notes](B41_DOCK_AND_FLIGHT.md) describe the unified Expedition, Ship and Station tabs. The [b40 review](BASE_AND_PROGRESSION.md) retains the original cost audit and proposals for consolidating specialist gear.
 
 Put the bank in the foreground of every shop. Show the effect and full price before purchase. Affordable choices have a clear action. An unaffordable drill might read **Need 3 crystals** and offer to pin the crystal branch. Use separate states for a missing pattern, missing pad, installed fitting and insufficient funds. Confirm a purchase with the changed stat, remaining balance and one short cue. Keep menu focus stable. Every building has a dedicated pad and a named entry from BASE.
 

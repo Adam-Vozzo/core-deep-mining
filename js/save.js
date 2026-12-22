@@ -86,6 +86,8 @@
     if (!record(d) || (d.v !== 3 && d.v !== 4) || !count(d.seed) || d.seed > 0xffffffff) return false;
     if (!compatible(d)) return false;
     if (d.generator === 35 && !G.Expedition.valid(d.mission)) return false;
+    if (d.mission?.caches != null && (!record(d.mission.caches) || Object.keys(d.mission.caches).length > 64 ||
+        !Object.values(d.mission.caches).every(cargo))) return false;
     const s = d.econ;
     if (!record(s) || !levels(s.levels) || !amount(s.minerals) || !amount(s.crystals) ||
         !amount(s.catalyst) || !record(s.augments) || !record(s.unlocked)) return false;
@@ -141,6 +143,7 @@
       const data = {
         v: g.world.generator === 35 ? 4 : 3,
         generator: g.world.generator,
+        glassSeam: g.world.reflectCells ? true : undefined,
         mission: g.mission || undefined,
         chart: g.mission ? G.Chart?.save(g) : undefined,
         chartTrack: g.mission ? G.Chart?.track(g) : undefined,
@@ -156,6 +159,7 @@
         player: { x: g.player.x, y: g.player.y, angle: g.player.angle },
         factories: g.factories.map((f) => ({
           x: f.x, y: f.y, seed: f.seed, bots: f.bots.length, levels: f.levels, carry: f.bots.map(b => b.carry),
+          jobs: g.mission ? G.Jobs?.save(f) : undefined,
         })),
         pickups: g.pickups,
         shipyard: g.shipyard ? { x: g.shipyard.x, y: g.shipyard.y } : null,
