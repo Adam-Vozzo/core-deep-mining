@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0e0a05" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CORE" />
+    <title>CORE — Deep Mining</title>
+    <link rel="manifest" href="manifest.webmanifest?v=b44" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+    <link rel="stylesheet" href="styles.css?v=b44" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <button id="instruments" type="button" aria-label="Cargo and storage" aria-haspopup="dialog">
+        <span class="readings" id="hud-cargo">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 17 17 10 14 3 17Z"/></svg>
+          <span class="c-min">◈ <span id="hud-minerals">0</span></span>
+          <span class="c-cry">✦ <span id="hud-crystals">0</span></span>
+          <span class="c-cat">✷ <span id="hud-catalyst">0</span></span>
+          <span id="distance" hidden></span>
+        </span>
+        <span class="readings" id="hud-bank" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M1 10H4M16 10H19M10 1V4M10 16V19"/></svg>
+          <span class="c-min">◈ <span id="stored-minerals">0</span></span>
+          <span class="c-cry">✦ <span id="stored-crystals">0</span></span>
+          <span class="c-cat">✷ <span id="stored-catalyst">0</span></span>
+        </span>
+      </button>
+      <div id="objective"></div>
+      <div id="range" hidden>
+        <span id="range-text"></span>
+      </div>
+    </div>
+
+    <button id="btn-help" aria-label="Glossary">?</button>
+    <button id="btn-settings" aria-label="Settings">⚙</button>
+    <button id="btn-build" aria-label="Build menu">☰ BUILD</button>
+
+    <div id="signal" role="status" hidden><strong></strong><span></span></div>
+    <div id="prompt"></div>
+    <div id="toast" role="status"></div>
+    <div id="save-status" role="alert" hidden></div>
+    <div id="ver"></div>
+    <div id="fps"></div>
+
+    <!-- Upgrade modal -->
+    <div id="modal">
+      <div id="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-sub">
+        <div id="modal-head">
+          <div>
+            <div id="modal-title">BASE</div>
+            <div id="modal-sub"></div>
+          </div>
+          <button id="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div id="modal-bank" aria-live="polite" aria-atomic="true" hidden>
+          <div class="c-min"><span>◈ <i>Minerals</i></span><strong id="bank-minerals">0</strong></div>
+          <div class="c-cry"><span>✦ <i>Crystals</i></span><strong id="bank-crystals">0</strong></div>
+          <div class="c-cat"><span>✷ <i>Catalyst</i></span><strong id="bank-catalyst">0</strong></div>
+        </div>
+        <div id="modal-tabs"></div>
+        <div id="modal-list"></div>
+      </div>
+    </div>
+
+    <script src="js/util.js?v=b44"></script>
+    <script src="js/config.js?v=b44"></script>
+    <script src="js/audio.js?v=b44"></script>
+    <script src="js/effects.js?v=b44"></script>
+    <script src="js/route.js?v=b44"></script>
+    <script src="js/expedition.js?v=b44"></script>
+    <script src="js/chart.js?v=b44"></script>
+    <script src="js/world.js?v=b44"></script>
+    <script src="js/regions.js?v=b44"></script>
+    <script src="js/camera.js?v=b44"></script>
+    <script src="js/input.js?v=b44"></script>
+    <script src="js/economy.js?v=b44"></script>
+    <script src="js/entities.js?v=b44"></script>
+    <script src="js/jobs.js?v=b44"></script>
+    <script src="js/salvage.js?v=b44"></script>
+    <script src="js/avionics.js?v=b44"></script>
+    <script src="js/save.js?v=b44"></script>
+    <script src="js/ui.js?v=b44"></script>
+    <script src="js/ship-model.js?v=b44"></script>
+    <script src="js/station-model.js?v=b44"></script>
+    <script src="js/dock-paint.js?v=b44"></script>
+    <script src="js/hangar-mesh.js?v=b44"></script>
+    <script src="js/cutter-mesh.js?v=b44"></script>
+    <script src="js/station-mesh.js?v=b44"></script>
+    <script src="js/hangar.js?v=b44"></script>
+    <script src="js/dock-display.js?v=b44"></script>
+    <script src="js/dock.js?v=b44"></script>
+    <script src="js/game.js?v=b44"></script>
+    <script src="js/main.js?v=b44"></script>
+  </body>
+</html>
