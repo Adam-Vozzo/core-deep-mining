@@ -2,17 +2,15 @@
 // Every figure comes from the live save or from the same functions checkout uses.
 (function (G) {
   "use strict";
-  const U = G.util, CFG = G.CFG, Eco = G.Economy, UI = G.UI;
+  const CFG = G.CFG, Eco = G.Economy, UI = G.UI;
   const { resources, balance } = UI;
   const amount = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-  const seconds = v => amount.format(v) + "s"; // a Recharger can outrun the drain: ∞s
+  const seconds = v => Number.isFinite(v) ? amount.format(v) + "s" : "∞";
   const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
   const num = v => amount.format(Math.round(v * 100) / 100);
   const esc = v => String(v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const ROMAN = ["Off", "I", "II", "III", "IV", "V"];
   const TABS = [{ id: "expedition", name: "Expedition" }, { id: "ship", name: "Ship" }, { id: "station", name: "Station" }];
-  const amber = "#ffb756", cyan = "#7ceadd", paper = "#ffedd1", quiet = "#b08a5e";
-
   const Dock = { status: "" };
   let shown = {}; // the values on screen before the last action
   let bound = null;
@@ -21,6 +19,7 @@
 
   // Outstanding cost, item by item. Balances round down, so a gap is never hidden.
   function missing(state, cost) {
+    if (G.DEV.godMode) return [];
     return resources.filter(r => (cost[r.key] || 0) > state[r.key])
       .map(r => ({ ...r, amount: num(cost[r.key] - balance(state[r.key])) }));
   }
@@ -114,12 +113,12 @@
 
   function price(cost, state) {
     return '<span class="dock-price">' + parts(cost).map(r =>
-      '<span class="' + r.cls + (cost[r.key] > state[r.key] ? " insufficient" : "") + '"><i aria-hidden="true">' + r.icon + "</i> " +
+      '<span class="' + r.cls + (!G.DEV.godMode && cost[r.key] > state[r.key] ? " insufficient" : "") + '"><i aria-hidden="true">' + r.icon + "</i> " +
       r.amount + '<span class="dock-sr"> ' + r.key + "</span></span>").join("") + "</span>";
   }
   const button = (action, label, o = {}) => '<button type="button" data-do="' + esc(action) + '" class="dock-btn ' + (o.cls || "alt") + '"' +
     (o.offer ? ' data-offer="' + esc(o.offer) + '"' : "") + (o.aria ? ' aria-label="' + esc(o.aria) + '"' : "") +
-    (o.pressed == null ? "" : ' aria-pressed="' + o.pressed + '"') + (o.disabled ? " disabled" : "") + ">" + label + "</button>";
+    (o.title ? ' title="' + esc(o.title) + '"' : "") + (o.pressed == null ? "" : ' aria-pressed="' + o.pressed + '"') + (o.disabled ? " disabled" : "") + ">" + label + "</button>";
   const state = (label, cls = "", offer = "") => '<span class="dock-state ' + cls + '"' +
     (offer ? ' data-offer="' + esc(offer) + '"' : "") + ">" + esc(label) + "</span>";
   const deltas = list => !list.length ? "" : '<span class="dock-deltas">' + list.map(r => "<span><b>" + r.name + "</b> " +
@@ -132,28 +131,31 @@
       (o.note ? '<p class="dock-note ' + (o.warn ? "warn" : "") + '">' + esc(o.note) + "</p>" : "") + "</div>" +
       (o.right ? '<div class="dock-side">' + o.right + "</div>" : "") + "</article>";
   }
-  const section = (name, note, body) => body ? '<section class="dock-section"><h3><span>' + esc(name) + "</span><i aria-hidden=\"true\"></i>" +
-    (note ? "<small>" + esc(note) + "</small>" : "") + "</h3>" + body + "</section>" : "";
-  const back = (label, page = "") => '<div class="dock-back">' + button("page:" + page, "‹ " + label) + "</div>";
-
   function tape(id, name, value, max, text, cls = "") {
     const fill = Math.max(0, Math.min(100, max > 0 ? 100 * value / max : 0));
     return '<div class="dock-tape ' + cls + '"><span>' + esc(name) + '</span><strong data-value="' + id + '">' + text +
       '</strong><i aria-hidden="true"><b data-fill="' + id + '" style="width:' + fill.toFixed(1) + '%"></b></i></div>';
   }
 
-  // Shared purchase row. `game` supplies affordability, `o.cost` is the full price.
-  function offer(game, o) {
-    const s = game.state;
-    if (o.owned) return row({ ...o, cls: "owned", right: o.control ? '<div class="dock-fitted" data-offer="' + esc(o.id) + '">' + o.control + "</div>" : state(o.owned, "on", o.id) });
-    if (o.locked) return row({ ...o, cls: "locked", right: (o.cost ? price(o.cost, s) : "") + state(o.locked, "", o.id) });
-    const short = missing(s, o.cost);
-    const blocked = !!o.noSpace;
+  // Only the chosen fitting has an open inspector. It and the quick action
+  // at the end of the leader use exactly the same transaction and price.
+  function quote(game, o) {
+    if (!o.cost || o.owned || o.locked || o.noSpace) return null;
+    const short = missing(game.state, o.cost);
+    const command = "buy:" + o.id + (o.factory == null ? "" : ":" + o.factory);
+    return { command, short, spoken: short.length ? "Need " + words(short) + " for " + o.name :
+      o.action + " " + o.name + (G.DEV.godMode ? " for free" : " for " + words(parts(o.cost))) };
+  }
+
+  function inspector(game, o) {
+    const s = game.state, q = quote(game, o);
+    const info = o.owned ? state(o.owned, "on", o.id) : o.locked || o.noSpace ?
+      (o.cost ? price(o.cost, s) : "") + state(o.locked || "No free pad in range", "", o.id) : "";
+    if (!q) return row({ ...o, right: o.control ? '<div class="dock-fitted" data-offer="' + esc(o.id) + '">' + o.control + '</div>' : o.right || info });
+    const short = q.short.length;
     let note = "", warn = false;
-    if (blocked) {
-      note = "No free pad. Move to open space inside the home ring.";
-      warn = true;
-    } else if (!short.length) {
+    if (G.DEV.godMode) note = "God Mode · Free to test";
+    else if (!short) {
       const after = Dock.projection(game, o.id, o.cost);
       const left = resources.filter(r => o.cost[r.key] || s[r.key] >= 0.01).map(r => num(balance(after.bank[r.key])) + " " + r.icon);
       note = "Leaves " + left.join(" · ") + ".";
@@ -162,13 +164,10 @@
         note += warn ? " " + after.project.short + " then needs " + symbols(after.gap) + " more." : " " + after.project.short + " stays funded.";
       }
     }
-    const label = blocked ? "No pad" : short.length ? "Need " + symbols(short) : o.action;
-    const spoken = blocked ? o.name + ", no free pad" : short.length ? "Need " + words(short) + " for " + o.name :
-      o.action + " " + o.name + " for " + words(parts(o.cost));
-    return row({ ...o, note, warn, cls: (short.length || blocked ? "short " : "ready ") + (o.cls || ""),
+    return row({ ...o, note, warn, cls: short ? "short" : "ready",
       extra: deltas(o.deltas || []) + (o.extra || ""),
-      right: (o.control || "") + '<div class="dock-buy">' + price(o.cost, s) + button("buy:" + o.id + (o.factory == null ? "" : ":" + o.factory), label,
-        { cls: "primary", offer: o.id, disabled: blocked || short.length > 0, aria: spoken }) + "</div>" });
+      right: (o.control || "") + '<div class="dock-buy">' + (G.DEV.godMode ? "" : price(o.cost, s)) + button(q.command, short ? "Need " + symbols(q.short) : o.action,
+        { cls: "primary", offer: o.id, disabled: short, aria: q.spoken }) + "</div>" });
   }
 
   // Free, reversible settings. Each one states its own endurance before a tap.
@@ -190,137 +189,16 @@
       })).join("") + "</div>" + (measure ? '<p class="dock-caption">Battery life ' + meaning + "</p>" : "");
   }
 
-  // ---------- instruments ----------
-
-  // Callouts sit in fixed columns. A bent hairline ties each one to its source.
-  function callout(right, y, name, value, from, color, order) {
-    const x = right ? 214 : 86, anchor = right ? "start" : "end", dir = right ? 1 : -1;
-    return '<g class="lead" style="--n:' + order + '" stroke="' + color + '" fill="none"><path pathLength="1" d="M' + from[0].toFixed(1) + " " + from[1].toFixed(1) +
-      "L" + (x - dir * 14) + " " + (y - 5) + "H" + (x - dir * 4) + '"/><path d="M' + (x + dir * 3) + " " + (y - 14) + "h" + -dir * 4 + "v7M" +
-      (x + dir * 3) + " " + (y + 19) + "h" + -dir * 4 + 'v-7"/></g><g class="read" style="--n:' + order + '" text-anchor="' + anchor + '"><text x="' + (x + dir * 5) + '" y="' + y +
-      '" fill="' + color + '" class="name">' + esc(name) + '</text><text x="' + (x + dir * 5) + '" y="' + (y + 15) + '" fill="' + paper + '">' + esc(value) + "</text></g>";
-  }
-  const figure = (label, body, height = 158) => '<svg class="dock-scope" viewBox="0 0 300 ' + height + '" role="img" aria-label="' + esc(label) + '">' + body + "</svg>";
-  const reticle = (x, y, r, color) => '<g stroke="' + color + '" fill="none"><path d="M' + [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) =>
-    (x + a * r).toFixed(1) + " " + (y + b * (r - 4)).toFixed(1) + "V" + (y + b * r).toFixed(1) + "H" + (x + a * (r - 4)).toFixed(1)).join("M") + '"/></g>';
-  const ticks = (x, y, r, n) => {
-    let d = "";
-    for (let i = 0; i < n; i++) {
-      const a = i * U.TAU / n, l = i % (n / 4) ? 2.5 : 6;
-      d += "M" + (x + Math.cos(a) * r).toFixed(1) + " " + (y + Math.sin(a) * r).toFixed(1) + "L" + (x + Math.cos(a) * (r + l)).toFixed(1) + " " + (y + Math.sin(a) * (r + l)).toFixed(1);
-    }
-    return '<path d="' + d + '" stroke="' + quiet + '" fill="none"/>';
-  };
-  // CORE seen from above: a six-sided dock with an open departure lane.
-  const core = (x, y, s) => '<g transform="translate(' + x + " " + y + ") scale(" + s + ')" stroke="' + amber + '" fill="#160f09"><path d="M-9-15.6H9L18 0 9 15.6M-9 15.6L-18 0-9-15.6"/><circle r="6"/><circle r="2" fill="' + paper + '" stroke="none"/></g>';
-
-  function compass(game, points) {
-    const cx = 150, cy = 79;
-    let body = ticks(cx, cy, 64, 48) + '<circle cx="150" cy="79" r="36" stroke="' + quiet + '" stroke-dasharray="1 5" fill="none"/>' + core(cx, cy, .62);
-    const m = game.mission, spoken = [];
-    if (!m.heard && !m.waiting && !m.linked && !m.rescued) {
-      // The last sighting is a quarter of the sky. Never draw a fix here.
-      const west = m.bot.x < 0, side = west ? -1 : 1;
-      body += '<path class="sweep" d="M' + (cx + side * 11) + " " + (cy + 56) + "A57 57 0 0 " + (west ? 1 : 0) + " " + (cx + side * 56) + " " + (cy + 11) +
-        '" stroke="' + cyan + '" stroke-width="5" stroke-opacity=".5" stroke-dasharray="1.5 3" fill="none"/>' +
-        callout(!west, 118, "04", "Last sighting", [cx + side * 41, cy + 41], cyan, 0);
-      spoken.push("04 last seen " + (west ? "southwest" : "southeast"));
-    }
-    const first = spoken.length ? 1 : 0;
-    const plotted = points.map(t => {
-      const b = bearing(game, t.point), r = Math.min(60, 20 + 40 * Math.sqrt(b.distance / 1600));
-      return { ...t, b, x: cx + Math.cos(b.angle) * r, y: cy + Math.sin(b.angle) * r };
-    });
-    const labelled = plotted.slice().sort((a, b) => Number(b.tracked) - Number(a.tracked)).slice(0, 4 - first);
-    for (const right of [false, true]) {
-      const taken = first && right === (m.bot.x >= 0);
-      const column = labelled.filter(t => (t.x >= cx) === right).sort((a, b) => a.y - b.y).slice(0, taken ? 2 : 3);
-      column.forEach((t, i) => {
-        body += callout(right, 26 + i * 45, t.label, t.b.text, [t.x, t.y], t.id === "crystal" ? amber : cyan, first + i);
-        spoken.push(t.label + " " + t.b.text);
-      });
-    }
-    for (const t of plotted) {
-      const color = t.id === "crystal" ? amber : cyan;
-      body += '<circle cx="' + t.x.toFixed(1) + '" cy="' + t.y.toFixed(1) + '" r="2.6" fill="' + color + '"/>' + reticle(t.x, t.y, t.tracked ? 10 : 7, color);
-    }
-    return figure("Bearings from CORE. " + (spoken.join(". ") || "No signals logged") + ".", body);
-  }
-
-  // The model keeps the pilot's triangular silhouette. Paired geometry
-  // shows the actual fit, even while fitting and storing a tool at the dock.
-  function cutterFrame(game) {
-    const { levels } = game.state;
-    const drill = Eco.activeLevel(game.state, "plasmaDrill");
-    const rail = drill ? "#dfb4ff" : amber;
-    const hull = "M150 42L177 112 150 99 123 112Z";
-    const wing =
-      '<path d="M150 44L146 75 130 98 150 87M127 105L142 98 150 91M138 75L146 78 150 65" stroke-opacity=".57"/>' +
-      '<path d="M142 68L145 72M140 72L144 76M138 76L142 80" stroke-opacity=".62"/>' +
-      (levels.cargo ? '<path d="M130 100L140 85 142 86 139 96Z" fill="#ffac40" fill-opacity=".4"/>' : "") +
-      (levels.cruiseDrive ? '<path d="M129 91L119 114 125 112" stroke="' + cyan + '"/>' : "") +
-      (levels.laserPower ? '<path d="M143 52L147 38V57L142 62Z" fill="#612e13" stroke="' + rail + '"/>' : "");
-    return '<defs><clipPath id="cutaway"><path d="' + hull + '"/></clipPath>' +
-      '<radialGradient id="motor"><stop stop-color="#fff9d7"/><stop offset=".23" stop-color="#ffba48"/>' +
-      '<stop offset="1" stop-color="#ff6900" stop-opacity="0"/></radialGradient></defs>' +
-      '<g fill="none" stroke="' + amber + '"><path d="' + hull + '" fill="#281309" stroke-width="1.3"/>' +
-      '<g stroke-width=".8">' + wing + '<g transform="translate(300 0) scale(-1 1)">' + wing + '</g></g>' +
-      '<path d="M143 103L150 119 157 103 150 106Z" stroke="' + cyan + '" fill="#11534d"/>' +
-      '<path d="M150 45V94M146 107H154M148 111H152" stroke="' + paper + '"/>' +
-      (drill ? '<path d="M150 35L154 46 150 53 146 46Z" fill="#6d4494" stroke="' + rail + '"/>' : "") +
-      '<g class="motor"><circle cx="150" cy="83" r="14" stroke="none" fill="url(#motor)"/>' +
-      '<circle cx="150" cy="83" r="6" stroke="' + paper + '"/><circle cx="150" cy="83" r="2" fill="' + paper + '"/></g>' +
-      '<g clip-path="url(#cutaway)"><path class="read-head" d="M120 41H180" stroke="' + cyan + '" stroke-width="3"/></g></g>';
-  }
-
-  function shipScope(game, values) {
-    const v = Object.fromEntries(values.map(r => [r.id, amount.format(r.value) + r.unit]));
-    const twin = Eco.activeLevel(game.state, "twinBeams") > 0, scan = Eco.activeLevel(game.state, "veinScanner");
-    let body = "";
-    for (let i = 0; i <= scan; i++) body += '<circle cx="150" cy="79" r="' + (38 + i * 11) + '" stroke="' + cyan + '" stroke-opacity="' + (.65 - i * .13) + '" stroke-dasharray="2 5" fill="none"/>';
-    body += (twin ? '<path d="M143 40V8M157 40V8" stroke="' + paper + '" stroke-width="2"/>' : '<path d="M150 38V6" stroke="' + paper + '" stroke-width="2"/>') +
-      cutterFrame(game) +
-      reticle(150, 79, 44, quiet) +
-      callout(false, 26, "Cutter", v.cutter, [147, 44], amber, 0) + callout(false, 116, "Hold", v.hold, [137, 92], amber, 1) +
-      callout(true, 26, "Scan", v.scan, [163, 77], cyan, 2) + callout(true, 116, "Charge", v.charge, [164, 98], amber, 3);
-    return figure("Your ship. Cutter " + v.cutter + ", hold " + v.hold + ", scan " + v.scan + ", charge " + v.charge + ".", body);
-  }
-
-  function stationScope(game) {
-    const m = game.mission, bots = game.factories.reduce((n, f) => n + f.bots.length, 0);
-    const busy = game.factories.reduce((n, f) => n + (G.Jobs.describe(game, f).bots || []).filter(b => b.job).length, 0);
-    const berths = [
-      { x: 121, y: 42, right: false, at: 26, name: "04", value: m.rescued ? "In berth" : m.linked ? "Linked" : m.heard ? "Located" : "Missing", on: m.rescued },
-      { x: 179, y: 42, right: true, at: 26, name: "09", value: m.rescued ? "No contact" : "Searching", on: false },
-      { x: 113, y: 106, right: false, at: 116, name: "Yard", value: game.shipyard ? "Online" : "Not built", on: !!game.shipyard },
-      { x: 187, y: 106, right: true, at: 116, name: "Bots", value: !game.factories.length ? "No factory" : busy ? busy + "/" + bots + " working" : bots ? bots + " idle" : "Assembling", on: game.factories.length > 0 },
-    ];
-    let body = ticks(150, 79, 58, 36) + core(150, 79, 1.35);
-    berths.forEach((b, i) => {
-      const color = b.on ? cyan : quiet;
-      body += '<path d="M' + (150 + (b.x - 150) * .62) + " " + (79 + (b.y - 79) * .62) + "L" + b.x + " " + b.y + '" stroke="' + color + '"/>' +
-        '<rect x="' + (b.x - 6) + '" y="' + (b.y - 5) + '" width="12" height="10" stroke="' + color + '" fill="' + (b.on ? "#174b45" : "#100b07") + '"' + (b.on ? "" : ' stroke-dasharray="2 2"') + "/>" +
-        callout(b.right, b.at, b.name, b.value, [b.x + (b.right ? 6 : -6), b.y], b.on ? cyan : amber, i);
-    });
-    return figure("CORE station. " + berths.map(b => b.name + " " + b.value).join(". ") + ".", body);
-  }
-
-  const scene = (scope, tag, title, text) => '<div class="dock-scene">' + scope + '<div><span class="dock-tag">' + esc(tag) + "</span><h2>" +
-    esc(title) + "</h2><p>" + esc(text) + "</p></div></div>";
-
-  const endurance = p => seconds(p.thrust) + " flight · " + seconds(p.cut) + " cutting";
   function gauges(game) {
     const p = Eco.powerPreview(game.state), stats = game.stats, ship = game.player;
     const drain = Math.round(p.drain * 10) / 10;
     return '<div class="dock-tapes">' +
-      tape("charge", "Charge", ship.energy, stats.energyMax, Math.floor(ship.energy) + " / " + Math.floor(stats.energyMax)) +
-      tape("hold", "Hold", ship.cargoLoad || 0, stats.cargoCapacity, Math.floor(ship.cargoLoad || 0) + " / " + Math.floor(stats.cargoCapacity)) +
+      tape("charge", "Charge", ship.energy, stats.energyMax, G.DEV.godMode ? "∞" : Math.floor(ship.energy) + " / " + Math.floor(stats.energyMax)) +
+      tape("hold", "Hold", ship.cargoLoad || 0, stats.cargoCapacity, Math.floor(ship.cargoLoad || 0) + " / " + whole.format(Math.floor(stats.cargoCapacity))) +
       tape("thrust", "Full thrust", p.thrust, 60, seconds(p.thrust), "signal") + tape("cut", "Thrust + cutting", p.cut, 60, seconds(p.cut), "signal") + "</div>" +
       '<p class="dock-caption">From a full battery in open space. ' + (drain > 0 ? "Equipment draws " + num(drain) + " charge/s at rest." :
         drain < 0 ? "The Recharger returns " + num(-drain) + " charge/s at rest." : "Nothing draws charge at rest.") + "</p>";
   }
-
-  // ---------- Expedition ----------
 
   function chapter(game) {
     const m = game.mission, s = game.state, project = Dock.project(game);
@@ -330,8 +208,8 @@
       if (m.linked) return ["Rescue / 01", "Bring 04 inside the ring", "04 is on your line. Lead it home along your cut."];
       if (project?.id === "laserPower") {
         const pair = s.levels.cargo ? 0 : project.cost.minerals + Eco.cost("cargo", 0).minerals;
-        return ["First cut", "Fit a stronger laser", (gap.length ? "Mine the marked seam and bring back " + words(gap) + "." : "Your first haul covers it.") +
-          (pair ? " " + pair + " minerals would add a larger hold too." : "")];
+        return ["First cut", "Fit a stronger laser", (G.DEV.godMode ? "Fit a laser to speed up mining." : gap.length ? "Mine the marked seam and bring back " + words(gap) + "." : "Your first haul covers it.") +
+          (pair && !G.DEV.godMode ? " " + pair + " minerals would add a larger hold too." : "")];
       }
       const clue = m.heard || m.waiting ? "" : "Last seen " + (m.bot.x < 0 ? "southwest" : "southeast") + " of home. Listen for two short notes and one long one.";
       if (project?.id === "plasmaDrill") {
@@ -350,214 +228,295 @@
     return ["Survey 04 / 0" + Math.min(9, 2 + online), title, G.Expedition.brief(game)];
   }
 
-  function shipOffer(game, id, extra) {
+  function shipOffer(game, id) {
     const def = Eco.UPGRADES.ship.find(d => d.id === id), level = game.state.levels[id] || 0;
     const single = def.max === 1, maxed = def.max != null && level >= def.max;
-    return offer(game, { id, name: def.name, tag: single ? "" : "Lv " + level, desc: def.desc, cost: Eco.cost(id, level),
-      action: single ? "Install" : "Upgrade", owned: maxed ? single ? "Installed" : "Max level" : "", deltas: maxed ? [] : Dock.preview(game.state, id), ...extra });
+    return { id, name: def.name, tag: single ? "" : "Lv " + level, desc: def.desc, cost: Eco.cost(id, level),
+      action: single ? "Install" : "Upgrade", owned: maxed ? single ? "Installed" : "Max level" : "", deltas: maxed ? [] : Dock.preview(game.state, id) };
   }
 
-  function structureOffer(game, def, extra) {
+  function structureOffer(game, def) {
     const built = def.id === "shipyard" && !!game.shipyard, level = game.state.levels[def.id] || 0;
-    return offer(game, { id: def.id, name: def.name.replace(/^Build /, ""), tag: level && !built ? "Built " + level : "",
-      desc: def.id === "shipyard" ? "Opens the equipment bay on the Ship page." : def.desc,
-      cost: Eco.cost(def.id, level), action: "Build", noSpace: !built && !game.buildPad(def.id), owned: built ? "Built" : "", ...extra });
+    return { id: def.id, name: def.name.replace(/^Build /, ""), tag: level && !built ? "Built " + level : "",
+      desc: def.id === "shipyard" ? "Unlock equipment for the six systems on your ship." : def.desc,
+      cost: Eco.cost(def.id, level), action: "Build", noSpace: !built && !game.buildPad(def.id), owned: built ? "Built" : "" };
   }
 
-  function drillOffer(game, extra) {
+  function drillOffer(game) {
     const drill = Eco.augmentDef("plasmaDrill"), yard = !game.shipyard;
     const each = parts(Eco.augmentTierCost(drill, 0));
-    return offer(game, { id: drill.id, name: yard ? "Shipyard + Plasma Drill" : drill.name,
+    return { id: drill.id, name: yard ? "Shipyard + Plasma Drill" : drill.name,
       desc: yard ? num(Eco.cost("shipyard", 0).minerals) + " ◈ builds the yard. " + each.map(r => r.amount + " " + r.icon).join(" and ") + " fits the drill. One payment." :
         drill.desc + " The yard is already paid for.",
-      cost: drillCost(game), action: yard ? "Build & fit" : "Install", noSpace: yard && !game.buildPad("shipyard"), ...extra });
+      cost: drillCost(game), action: yard ? "Build & fit" : "Install", noSpace: yard && !game.buildPad("shipyard") };
   }
 
-  function progress(game, cost) {
-    if (Eco.canPay(game.state, { minerals: 0, crystals: 0, ...cost })) return "";
-    return '<div class="dock-tapes compact">' + parts(cost).map(r => tape("goal-" + r.key, r.key[0].toUpperCase() + r.key.slice(1),
-      game.state[r.key], cost[r.key], num(balance(game.state[r.key])) + " / " + r.amount, game.state[r.key] >= cost[r.key] ? "signal" : "")).join("") + "</div>";
-  }
-
-  function expedition(game) {
-    const project = Dock.project(game), points = Dock.destinations(game);
-    const [tag, title, text] = chapter(game);
-    let next = "";
-    if (project) {
-      const extra = { cls: "project", extra: progress(game, project.cost) };
-      next = project.id === "plasmaDrill" ? drillOffer(game, extra) : project.id === "factory" ?
-        structureOffer(game, Eco.UPGRADES.structures.find(d => d.id === "factory"), extra) : shipOffer(game, project.id, extra);
-    }
-    const drill = Eco.augmentDef("plasmaDrill");
-    if (!game.mission.rescued && Eco.augmentLevel(game.state, "plasmaDrill") && !Eco.activeLevel(game.state, "plasmaDrill")) {
-      next = row({ id: drill.id, name: drill.name, desc: "Stored. Refit it for free before you leave.", right: control(game, drill) }) + next;
-    }
-    const sites = points.map(t => {
-      const b = bearing(game, t.point);
-      return row({ id: "site-" + (t.hull || t.id), name: t.label, tag: b.text, desc: t.tracked ? "On your flight display" : t.detail,
-        right: t.disabled ? state("Unavailable") : button("pin:" + t.id + (t.hull ? ":" + t.hull : ""), t.tracked ? "Tracking" : "Track", { pressed: !!t.tracked, aria: "Track " + t.label }) });
-    }).join("");
-    const p = Eco.powerPreview(game.state);
-    return scene(compass(game, points), tag, title, text) + section("Next refit", "", next) +
-      section("Destinations", "From CORE", sites) +
-      section("Ready to fly", "", row({ name: endurance(p), desc: "Full battery in open space, with your current equipment.",
-        right: button("tab:ship", "Refit") }));
-  }
-
-  // ---------- Ship ----------
-
-  function equipmentRow(game, def) {
+  function equipmentOffer(game, def) {
     const s = game.state, level = Eco.augmentLevel(s, def.id), max = Eco.augmentMax(def);
     if (def.id === "plasmaDrill" && !level) return drillOffer(game);
     const switched = control(game, def), active = Eco.activeLevel(s, def.id);
     const status = !level ? "" : active ? max > 1 ? "Running " + ROMAN[active] : "Fitted" : "Stored";
-    const common = { id: def.id, name: def.name, desc: def.desc, control: switched, tag: [def.special ? "Salvaged" : "", max > 1 ? "Lv " + level + "/" + max : "", switched ? status : ""].filter(Boolean).join(" · ") };
-    if (level >= max) return offer(game, { ...common, owned: "Fitted" });
+    const common = { id: def.id, name: def.name, desc: def.desc, control: switched, tag: [def.special && s.unlocked?.[def.id] ? "Salvaged" : "", max > 1 ? "Lv " + level + "/" + max : "", switched ? status : ""].filter(Boolean).join(" · ") };
+    if (level >= max) return { ...common, owned: "Fitted" };
     const cost = Eco.augmentTierCost(def, level);
-    if (def.id === "compass" && !game.mission.rescued) return offer(game, { ...common, cost, locked: "Bring 04 home", deltas: [] });
-    if (!game.shipyard) return offer(game, { ...common, cost, locked: "Needs Shipyard", deltas: [] });
-    return offer(game, { ...common, cost, action: level ? "Upgrade to " + ROMAN[level + 1] : "Install", deltas: Dock.preview(s, def.id) });
+    if (!G.DEV.godMode && def.id === "compass" && !game.mission.rescued) return { ...common, cost, locked: "Bring 04 home", deltas: [] };
+    if (!G.DEV.godMode && !game.shipyard) return { ...common, cost, locked: "Needs Shipyard", deltas: [] };
+    return { ...common, cost, action: level ? "Upgrade to " + ROMAN[level + 1] : "Install", deltas: Dock.preview(s, def.id) };
   }
 
-  function equipment(game) {
-    const known = Eco.AUGMENTS.filter(a => Eco.augmentUnlocked(game.state, a));
-    const fitted = known.filter(a => Eco.augmentLevel(game.state, a.id)).length;
-    let html = back("Ship") + '<h2 class="dock-title">Equipment bay</h2>' + gauges(game);
-    if (!game.shipyard) html += section("Yard", "", structureOffer(game, Eco.UPGRADES.structures.find(d => d.id === "shipyard")));
-    for (const group of Eco.EQUIPMENT_GROUPS) {
-      html += section(group.name, "", known.filter(a => a.group === group.id).map(a => equipmentRow(game, a)).join(""));
-    }
-    const hidden = Eco.AUGMENTS.length - known.length;
-    if (hidden) html += section("Salvage", fitted + " fitted", offer(game, { id: "schematics", name: "Unrecovered designs",
-      desc: hidden + (hidden === 1 ? " design is" : " designs are") + " still buried in wrecks.", locked: "Locked" }));
-    return html;
-  }
+  // Each socket owns a small set of related fittings. Only the selected
+  // socket's options are expanded, and its last selection survives tab changes.
+  const loadout = [
+    ["cutter", "Cutter", ["laserPower", "plasmaDrill", "laserStrength", "overdrive", "autoTarget", "twinBeams", "burstFire"]],
+    ["survey", "Survey", ["homeNav", "veinScanner", "flashlight", "compass", "resonance"]],
+    ["cargo", "Cargo", ["cargo", "tractor", "siphon"]],
+    ["power", "Power", ["energyCap", "reserveCells", "recharger"]],
+    ["hull", "Hull", ["hullPlating", "phaseDrive"]],
+    ["drive", "Drive", ["cruiseDrive", "speed"]],
+  ];
+  const display = G.DockDisplay;
+  const endurance = p => seconds(p.thrust) + " flight · " + seconds(p.cut) + " cutting";
+  const structure = (game, id) => structureOffer(game, Eco.UPGRADES.structures.find(d => d.id === id));
+  const choice = (id, name, desc, right, tag) => ({ id, name, desc, right, tag });
+  const slot = (id, name, info, items, extra) => ({ id, name, info, items, ...extra });
+  const selectedItem = n => n.items.find(o => String(o.id) === choices[UI.tab][n.id]) || n.items[0];
+  const nav = (command, label) => button(command, label, { cls: "primary" });
+  const money = cost => G.DEV.godMode ? "Free" : symbols(parts(cost));
+  let sockets, active, choices, focusByTab, factoryIndex, enter, direction, confirmed;
 
   function ship(game) {
-    if (UI.page === "equipment") return equipment(game);
-    const s = game.state, values = readings(s);
-    const known = Eco.AUGMENTS.filter(a => Eco.augmentUnlocked(s, a));
-    const owned = known.filter(a => Eco.augmentLevel(s, a.id)), stored = owned.filter(a => !Eco.activeLevel(s, a.id));
-    const drilling = !game.mission.rescued && !Eco.augmentLevel(s, "plasmaDrill");
-    return '<div class="dock-scene">' + shipScope(game, values) + "<div>" + gauges(game) + "</div></div>" +
-      section("Equipment", "", (drilling && s.levels.laserPower ? drillOffer(game) : "") +
-        row({ id: "bay", name: "Equipment bay", desc: owned.length ? owned.length + " owned" + (stored.length ? " · " + stored.length + " stored" : " · all fitted") +
-          (known.length > owned.length ? " · " + (known.length - owned.length) + " more to fit" : "") : game.shipyard ? known.length + " designs ready to fit" : "Browse what the Shipyard can fit",
-          right: button("page:equipment", "Open bay") })) +
-      section("Refits", "Kept for good", Eco.UPGRADES.ship.map(d => shipOffer(game, d.id)).join(""));
+    const s = game.state, stats = game.stats;
+    const info = {
+      cutter: readings(s)[0].value + "% power", survey: Math.round(stats.scannerRange) + "u scan",
+      cargo: G.DEV.godMode ? "∞ capacity" : Math.round(stats.cargoCapacity) + " capacity",
+      power: G.DEV.godMode ? "∞ charge" : Math.round(stats.energyMax) + " charge",
+      hull: Eco.ownsAugment(s, "phaseDrive") ? "Phase" : Eco.ownsAugment(s, "hullPlating") ? "Plated" : "Standard",
+      drive: stats.cruiseDrive ? "1.8× cruise" : Eco.ownsAugment(s, "speed") ? "Afterburners" : "Standard",
+    };
+    return loadout.map(([id, label, ids], i) => {
+      const items = ids.flatMap(key => {
+        const def = Eco.augmentDef(key);
+        if (!def) return [shipOffer(game, key)];
+        if (!Eco.augmentUnlocked(s, def)) return [];
+        return [equipmentOffer(game, def)];
+      });
+      return slot(id, label, info[id], items, { side: i % 2, band: Math.floor(i / 2) });
+    });
   }
 
-  // ---------- Station ----------
-
-  function crew(game) {
-    const m = game.mission, tracked = m.pin === "rescue";
-    const place = m.heard || m.waiting ? bearing(game, m.bot).text : "";
-    const line = m.rescued ? "In its berth, listening for calls within " + CFG.expedition.wreckRange + "u of your ship." : m.linked ? "On your line. Lead it inside the home ring." :
-      m.waiting ? "Holding position until you relink." : m.heard ? "Sealed behind glass. Its position is on your map." :
-      "Last seen " + (m.bot.x < 0 ? "southwest" : "southeast") + " of home.";
-    return row({ id: "crew-04", name: "Survey 04", tag: m.rescued ? "Home" : place, desc: line, right: m.rescued ? state("Listening", "on") :
-      place && !m.linked ? button("pin:rescue", tracked ? "Tracking" : "Track", { pressed: tracked, aria: "Track Survey 04" }) : state(m.linked ? "Linked" : "Missing") }) +
-      row({ id: "crew-09", name: "Tug 09", desc: m.rescued ? "Out past the galleries. No contact since it left." : "Searching for 04.", right: state(m.rescued ? "No contact" : "Out") });
+  function track(t) {
+    return t.disabled ? state(t.detail, "") : button("pin:" + t.id + (t.hull ? ":" + t.hull : ""), t.tracked ? "Stop tracking" : "Track",
+      { pressed: !!t.tracked, cls: "primary", aria: (t.tracked ? "Stop tracking " : "Track ") + t.label });
   }
+  const site = (game, t) => choice(t.hull || t.id, t.label, t.tracked ? "On your flight display" : t.detail, track(t), bearing(game, t.point).text);
 
-  function jobPanel(game, factory, index, full) {
-    const job = G.Jobs.describe(game, factory), options = job.available || [];
-    const bots = factory.bots.length + "/" + Math.floor(factory.botStats.botBay) + " bots";
-    const manage = full ? "" : button("page:factory:" + index, "Manage", { aria: "Manage Factory " + (index + 1) });
-    const recall = job.active ? button("job:" + index + ":", "Recall", { aria: "Recall Factory " + (index + 1) }) : "";
-    const next = !full && !job.active && options[0];
-    const send = next ? button("job:" + index + ":" + next.id, "Assign", { cls: "primary", aria: "Assign " + next.name }) : "";
-    const suggestion = next ? "Suggested · " + next.name + " · " + next.detail : "";
-    let html = row({ id: "job-" + index, name: full ? job.title : "Factory " + (index + 1), tag: bots, desc: full ? job.detail : [job.title, job.detail, suggestion].filter(Boolean).join("\n"),
-      cls: job.active ? "working" : "", right: '<div class="dock-pair">' + recall + send + manage + (full && !recall ? state("Idle") : "") + "</div>" });
-    if (full) html += options.map(o => row({ id: "job-option-" + o.id, name: o.name, desc: o.detail,
-      right: button("job:" + index + ":" + o.id, "Assign", { aria: "Assign " + o.name }) })).join("");
-    return html;
-  }
-
-  function factoryPage(game, index) {
-    const factory = game.factories[index];
-    return back("Station") + '<h2 class="dock-title">Factory ' + (index + 1) + "</h2>" + section("Assignment", "", jobPanel(game, factory, index, true)) +
-      section("Bots", "This factory only", Eco.UPGRADES.factory.map(def => {
-        const level = factory.levels[def.id] || 0, maxed = def.max != null && level >= def.max;
-        return offer(game, { id: def.id, factory: index, name: def.name, tag: "Lv " + level, desc: def.desc, cost: Eco.cost(def.id, level), action: "Upgrade",
-          owned: maxed ? "Max level" : "", deltas: maxed ? [] : botPreview(game, factory, def.id) });
-      }).join(""));
+  function expedition(game) {
+    const project = Dock.project(game), m = game.mission, s = game.state;
+    const [phase, title, text] = chapter(game);
+    const points = Dock.destinations(game);
+    const drill = Eco.augmentDef("plasmaDrill");
+    const stored = !m.rescued && Eco.augmentLevel(s, drill.id) && !Eco.activeLevel(s, drill.id);
+    const refit = stored ? equipmentOffer(game, drill) : !project ? choice("flight-plan", title, text, nav("map", "Open map")) :
+      project.id === drill.id ? drillOffer(game) : project.id === "factory" ? structure(game, "factory") : shipOffer(game, project.id);
+    const nodes = [slot("project", "Objective", project && !stored ? project.name.replace("Shipyard + ", "") : stored ? "Refit drill" : "Explore",
+      [refit], { side: 0, band: 0 })];
+    refit.desc = text + (project?.id === drill.id && !stored ? " " + refit.desc : "");
+    refit.tag = project || stored ? title : phase;
+    const power = Eco.powerPreview(game.state);
+    nodes.push(slot("flight", "Flight", seconds(power.thrust) + " thrust", [choice("endurance", "Flight endurance",
+      "From full charge in open space. Active equipment is included.", nav("tab:ship", "Refit ship"), endurance(power))], { side: 1, band: 0 }));
+    const resource = points.find(t => t.id === "crystal");
+    const starter = !resource && !s.levels.laserPower && game.starterTarget();
+    const calls = points.filter(t => t.id === "search" || t.id === "rescue");
+    const stops = points.filter(t => t.id === "outpost");
+    // A recorded contact keeps its real bearing. Only the broad quadrant
+    // from 09's report is drawn before the pilot actually hears 04.
+    const groups = [];
+    if (resource || starter) {
+      const point = resource?.point || starter;
+      groups.push(slot("seam", resource ? "Crystal" : "Minerals", bearing(game, point).text,
+        [resource ? site(game, resource) : choice("starter", "Starter seam", "Follow the diamond out of the home ring. Your cutter fires on contact.", nav("map", "Open map"))], { point }));
+    }
+    for (const [key, group] of [["signal", calls], ["network", stops]]) {
+      if (!group.length) continue;
+      const items = group.map(t => site(game, t));
+      const t = group.find(t => (t.hull || t.id) === choices.expedition[key]) || group.find(t => t.tracked) || group[0];
+      choices.expedition[key] = t.hull || t.id;
+      groups.push(slot(key, t.label, bearing(game, t.point).text, items, { point: t.point, tracked: t.tracked }));
+    }
+    if (!calls.length && !m.linked && !m.rescued) {
+      const dir = m.bot.x < 0 ? "southwest" : "southeast";
+      const sector = m.bot.x < 0 ? "SW" : "SE";
+      groups.push(slot("signal", "Survey 04", sector + " · Lost", [choice("search", "Missing survey ship",
+        "Last seen " + dir + " of home. Listen for two short notes and one long one. The map logs the ship when you hear it.", nav("map", "Open map"))], { sector }));
+    }
+    // A pair of targets shares a row in the same left-to-right order as
+    // its fixes. The centreline seam changes sides to accommodate either
+    // reported sector without crossing the other leader.
+    const xOf = n => n.point?.x ?? (n.sector === "SW" ? -Infinity : Infinity);
+    const rows = [[], []];
+    for (const n of groups) {
+      const row = n.point?.y < 0 ? 0 : 1;
+      rows[rows[row].length < 2 ? row : 1 - row].push(n);
+    }
+    rows.forEach((row, i) => {
+      row.sort((a, b) => xOf(a) - xOf(b));
+      row.forEach((n, j) => nodes.push({ ...n, side: row.length > 1 ? j : +(xOf(n) >= 0), band: i + 1 }));
+    });
+    return nodes;
   }
 
   function station(game) {
-    if (UI.page?.startsWith("factory:")) {
-      const index = Number(UI.page.slice(8));
-      if (game.factories[index]) return factoryPage(game, index);
-      UI.page = null;
+    const m = game.mission, fac = game.factories, f = fac[factoryIndex] || fac[0];
+    const points = Dock.destinations(game);
+    const visitor = points.find(t => t.id === "rescue");
+    const crew = [
+      choice("crew-04", "Survey 04", m.rescued ? "Listening for calls within " + CFG.expedition.wreckRange + "u of your ship." :
+        m.linked ? "Lead 04 inside the ring." : m.waiting ? "Return to the signal to relink." : m.heard ? "Follow the signal and drill through the glass." : "Listen for two short notes and one long one.",
+        visitor ? track(visitor) : nav("tab:expedition", "Expedition"), m.rescued ? "Home" : m.heard ? "Located" : "Missing"),
+      choice("crew-09", "Tug 09", m.rescued ? "Out past the galleries. No contact since the tug left." : "Searching for 04 beyond the galleries.", state(m.rescued ? "No contact" : "Away")),
+    ];
+    const hulls = G.Expedition.hullLog(game);
+    const network = hulls.map(h => {
+      const t = points.find(t => t.id === "outpost" && t.hull === h.id);
+      return choice(h.id, h.name, t ? "Recharge here. Cargo still comes home to CORE." : h.state === "tow" ?
+        "Bring the charger inside the home ring." : !m.rescued ? "Charger stored. Bring 04 home to guide the repair." : "Charger stored. Build a Factory to connect it.",
+        t ? track(t) : state(h.state === "tow" ? "In tow" : "Stored"), bearing(game, h).text);
+    });
+    if (!network.length) network.push(choice("network", "Remote chargers", "Salvage a wreck and tow its charger home. A Factory and 04 restore power at the wreck.", nav("tab:expedition", "Expedition")));
+    const yard = game.shipyard ? choice("shipyard", "Shipyard", "Select a ship system to fit equipment or switch a tool off for free.", nav("page:equipment", "Refit ship"), "Online") : structure(game, "shipyard");
+    const builds = Eco.UPGRADES.structures.filter(d => d.id !== "shipyard" && (!d.dev || G.DEV[d.dev])).map(d => structureOffer(game, d));
+    const upgrades = [], work = [];
+    let summary = "No factory";
+    if (f) {
+      const job = G.Jobs.describe(game, f);
+      summary = job.active ? "Working" : (job.available?.length || 0) + " jobs";
+      for (const d of Eco.UPGRADES.factory) {
+        const level = f.levels[d.id] || 0;
+        upgrades.push({id: d.id, factory: factoryIndex, name: d.name, tag: "Lv " + level, desc: d.desc,
+          cost: Eco.cost(d.id, level), action: "Upgrade", deltas: botPreview(game, f, d.id),
+          owned: level >= (d.max ?? Infinity) ? "Max level" : ""});
+      }
+      if (job.active) work.push(choice("current", job.title, job.detail, button("job:" + factoryIndex + ":", "Recall")));
+      for (const o of job.available || []) work.push(choice(o.id, o.name, o.detail, nav("job:" + factoryIndex + ":" + o.id, "Assign")));
+      if (!work.length || job.last) work.push(choice("report", job.title, job.detail, nav("port:factory", "Upgrade bots")));
+    } else {
+      upgrades.push(structure(game, "factory"));
+      work.push(choice("jobs", "Mining assignments", "Build a Factory and cut a path to a working seam. Send a bot to mine it or straighten a bend.", nav("port:build", "Construction")));
     }
-    const m = game.mission, points = Dock.destinations(game), stops = Dock.outposts(game);
-    let power = stops.map((stop, i) => {
-      const site = points.find(t => t.id === "outpost" && t.hull === stop.id);
-      return row({ id: "outpost-" + i, name: G.Expedition.hullName(game, stop.id), tag: bearing(game, stop).text, desc: "Recharges your ship. Cargo still comes home to CORE.",
-        right: site && !site.disabled ? button("pin:outpost:" + stop.id, site.tracked ? "Tracking" : "Track", { pressed: !!site.tracked, aria: "Track " + G.Expedition.hullName(game, stop.id) }) : state("Online", "on") });
-    }).join("");
-    for (const h of G.Expedition.hullLog(game).filter(h => h.state !== "online")) {
-      power += row({ id: "hull-" + h.id, name: h.name, tag: bearing(game, h).text, desc: h.state === "tow" ? "Its charger is on your line. Bring it inside the home ring." :
-        !m.rescued ? "Charger stored here. Bring 04 home to guide the repair." : "Charger stored here. Build a Factory to connect it.", right: state(h.state === "tow" ? "In tow" : "Stored") });
-    }
-    const yard = game.shipyard ? row({ id: "shipyard", name: "Shipyard", desc: "Fits and stores your equipment.", cls: "owned",
-      right: '<div class="dock-pair">' + state("Built", "on", "shipyard") + button("page:equipment", "Open bay") + "</div>" }) : "";
-    const builds = Eco.UPGRADES.structures.filter(d => (!d.dev || G.DEV[d.dev]) && !(d.id === "shipyard" && game.shipyard));
-    return '<div class="dock-scene">' + stationScope(game) + '<div><span class="dock-tag">Home / CORE</span><h2>' +
-      (m.rescued ? "04 is home" : "Two berths empty") + "</h2><p>" + (m.rescued ? "One berth left to fill." : "Bring your crew back one at a time.") + "</p></div></div>" +
-      section("Crew", "", crew(game)) + section("Working", "", yard + game.factories.map((f, i) => jobPanel(game, f, i, false)).join("")) +
-      section("Power stops", "From CORE", power) + section("Build", "", builds.map(d => structureOffer(game, d)).join(""));
+    return [
+      slot("crew", "Crew", m.rescued ? "04 home" : "04 away", crew, { side: 0, band: 0 }),
+      slot("network", "Outposts", Dock.outposts(game).length + " online", network, { side: 1, band: 0 }),
+      slot("yard", "Shipyard", game.shipyard ? "Online" : money(yard.cost), [yard], { side: 0, band: 1 }),
+      slot("factory", "Factory", f ? f.bots.length + " / " + Math.floor(f.botStats.botBay) + " bots" : "Offline", upgrades, { side: 1, band: 1 }),
+      slot("works", "Jobs", summary, work, { side: 0, band: 2 }),
+      slot("build", "Build", fac.length ? "Factory " + (fac.length + 1) : "Factory", builds, { side: 1, band: 2 }),
+    ];
   }
 
-  // ---------- behaviour ----------
+  function port(game, n, i) {
+    const hot = n.id === active, o = selectedItem(n);
+    const q = hot && quote(game, o);
+    const detail = !q ? n.info : q.short.length ? "Need " + q.short.map(r => r.amount + r.icon).join(" ") : money(o.cost);
+    const label = n.id === "project" && q ? n.info.replace("Energy Capacity", "Battery") : n.name;
+    const cls = "port " + (n.side ? "right" : "left") + " band-" + n.band + (hot ? " hot" : "") + (q && q.short.length ? " short" : "");
+    const quick = q ? button(q.command, "+", { cls: "quick", aria: q.spoken, title: q.spoken, disabled: q.short.length > 0 }) : "";
+    return '<div class="' + cls + '" data-port="' + n.id + '" style="--i:' + i + '">' +
+      button("port:" + n.id, display.icon(n.id) + '<span><b class="decode">' + esc(label) + '</b><small>' +
+        esc(detail) + '</small></span>', { cls: "socket", pressed: hot, aria: label + ", " + detail }) + quick + "</div>";
+  }
 
-  Dock.html = game => ({ expedition, ship, station })[UI.tab](game);
+  function consolePanel(game, n) {
+    const o = selectedItem(n);
+    const factories = (n.id === "works" || n.id === "factory") && game.factories.length > 1 ?
+      game.factories.map((_, i) => button("page:factory:" + i, "Factory " + (i + 1), { pressed: factoryIndex === i })).join("") : "";
+    const options = n.items.length <= 1 ? "" : n.items.map(item => {
+      const label = item.name.replace("Shipyard + Plasma Drill", "Plasma Drill");
+      return button("item:" + item.id, esc(label), { pressed: item === o });
+    }).join("");
+    return '<div class="console"><div class="picker"><b class="decode">' + esc(n.name) + '</b>' +
+      factories + options + '</div>' + inspector(game, o) + '</div>';
+  }
+
+  const tabIndex = () => TABS.findIndex(t => t.id === UI.tab);
+  const status = game => {
+    const tracked = Dock.destinations(game).find(t => t.tracked);
+    return G.DEV.godMode ? "God Mode · Temporary session" : tracked ? "Tracking " + tracked.label : "Docked at home";
+  };
+  Dock.html = game => {
+    sockets = ({ expedition, ship, station })[UI.tab](game);
+    const current = sockets.find(n => n.id === focusByTab[UI.tab]) || sockets[0];
+    active = focusByTab[UI.tab] = current.id;
+    return '<div class="deck">' + display.board(game, sockets, active, sockets.map((n, i) => port(game, n, i)).join(""), selectedItem(current).id) +
+      (UI.tab === "ship" ? gauges(game) : "") + consolePanel(game, current) + '</div>';
+  };
 
   Dock.open = function (game, panel, building) {
     UI.panel = "dock";
     UI.tab = panel === "shipyard" ? "ship" : panel === "factory" ? "station" : "expedition";
-    UI.page = panel === "shipyard" ? "equipment" : panel === "factory" ? "factory:" + game.factories.indexOf(building) : null;
-    const tracked = Dock.destinations(game).find(t => t.tracked);
-    Dock.status = "Docked · " + (tracked ? "Tracking " + tracked.label : "No destination tracked");
+    UI.page = null;
+    factoryIndex = Math.max(0, game.factories.indexOf(building));
+    focusByTab = { expedition: "project", ship: panel === "shipyard" ? "survey" : "cutter", station: panel === "factory" ? "works" : "yard" };
+    choices = { expedition: {}, station: {}, ship: panel === "shipyard" ? { survey: "veinScanner" } : {} };
+    direction = 0;
+    confirmed = false;
+    enter = true;
+    Dock.status = status(game);
     const { list, sub } = UI.el;
     document.getElementById("modal-card").classList.add("dock");
     sub.setAttribute("aria-live", "polite");
     if (bound !== list) {
       bound = list;
       list.addEventListener("click", e => {
-        const target = UI.panel === "dock" && e.target.closest("button[data-do]");
-        if (target && !target.disabled) Dock.act(UI.game, target.dataset.do);
+        if (UI.panel !== "dock") return;
+        const target = e.target.closest("button[data-do]");
+        if (target) {
+          if (!target.disabled) Dock.act(UI.game, target.dataset.do);
+          return;
+        }
+        const hit = G.Hangar?.hit(e);
+        if (hit) {
+          if (hit.fitting) choices.ship[hit.id] = hit.fitting;
+          if (UI.tab === hit.tab) {
+            if (hit.id) Dock.act(UI.game, "port:" + hit.id);
+          } else if (hit.tab === "ship" || hit.id) {
+            // The parked cutter and the surrounding workshops are reachable
+            // from each other's view. Bare deck is deliberately inert.
+            if (hit.id) focusByTab[hit.tab] = hit.id;
+            Dock.act(UI.game, "tab:" + hit.tab);
+          }
+          return;
+        }
+        const part = e.target.closest("[data-part]");
+        if (!part) return;
+        const fitting = e.target.closest("[data-fitting]")?.dataset.fitting;
+        if (fitting && UI.tab === "ship") choices.ship[part.dataset.part] = fitting;
+        Dock.act(UI.game, "port:" + part.dataset.part);
       });
-      // Focus stays on the offer after a purchase. A held key must not buy twice.
       list.addEventListener("keydown", e => {
         if (e.repeat && UI.panel === "dock" && (e.key === "Enter" || e.key === " ")) e.preventDefault();
       });
+      display.gestures(list, step => {
+        const next = TABS[tabIndex() + step];
+        if (next) Dock.act(UI.game, "tab:" + next.id);
+      });
     }
-    Dock.arrive(game);
+    display.stop();
     UI._show("CORE", game);
   };
 
   Dock.close = function () {
+    display.stop();
     document.getElementById("modal-card").classList.remove("dock");
     UI.el.sub.removeAttribute("aria-live");
     UI.el.sub.classList.remove("confirm");
-    UI.el.list.classList.remove("arrive");
     shown = {};
-  };
-
-  // Lead-ins play on navigation. A purchase only marks the figures it changed.
-  Dock.arrive = function () {
-    const list = UI.el.list;
-    shown = {};
-    list.classList.remove("arrive");
-    void list.offsetWidth;
-    list.classList.add("arrive");
   };
 
   Dock.render = function (game) {
-    const { list, sub } = UI.el;
+    const { list, sub, tabs } = UI.el;
     UI.renderTabs(TABS, game);
+    tabs.style.setProperty?.("--tab", tabIndex());
     list.innerHTML = Dock.html(game);
     if (sub.textContent !== Dock.status) sub.textContent = Dock.status;
     const next = {};
@@ -567,6 +526,9 @@
       if (shown[id] != null && shown[id] !== next[id]) node.classList.add("changed");
     }
     shown = next;
+    display.mount(list, enter, direction, confirmed, game, active, selectedItem(sockets.find(n => n.id === active)).id);
+    enter = confirmed = false;
+    direction = 0;
   };
 
   // The battery keeps charging while the dock is open.
@@ -574,51 +536,74 @@
     const value = UI.el.list.querySelector('[data-value="charge"]');
     if (!value) return;
     const { energy } = game.player, max = game.stats.energyMax;
-    shown.charge = value.textContent = Math.floor(energy) + " / " + Math.floor(max);
+    shown.charge = value.textContent = G.DEV.godMode ? "∞" : Math.floor(energy) + " / " + Math.floor(max);
     UI.el.list.querySelector('[data-fill="charge"]').style.width = Math.min(100, 100 * energy / max).toFixed(1) + "%";
   };
 
   function buy(game, id, factory) {
     if (id === "plasmaDrill") return game.buyDrillProject();
-    return Eco.augmentDef(id) ? !!game.shipyard && game.buyAugment(id) : game.buyUpgrade(id, factory);
+    return Eco.augmentDef(id) ? (G.DEV.godMode || !!game.shipyard) && game.buyAugment(id) : game.buyUpgrade(id, factory);
   }
-  const bankLeft = game => resources.filter(r => r.key !== "catalyst" || game.state.catalyst >= 0.01)
+  const bankLeft = game => G.DEV.godMode ? "God Mode" : resources.filter(r => r.key !== "catalyst" || game.state.catalyst >= 0.01)
     .map(r => num(balance(game.state[r.key])) + " " + r.icon).join(" · ") + " left";
 
   Dock.act = function (game, command) {
     const [verb, id, ...rest] = command.split(":"), arg = rest.join(":"), list = UI.el.list;
     const scroll = list.scrollTop;
-    if (verb === "tab" || verb === "page") {
-      const from = UI.page;
-      if (verb === "tab") UI.tab = id;
-      UI.page = verb === "page" && id ? [id, arg].filter(Boolean).join(":") : null;
-      if (UI.page === "equipment") UI.tab = "ship";
-      Dock.arrive(game);
-      UI.refresh(game);
-      list.scrollTop = 0;
-      // Going back returns to the control that opened the page.
-      const origin = verb === "page" && !id && from && list.querySelector('[data-do="page:' + from + '"]');
-      const target = origin || list.querySelector(".dock-back button") || UI.el.tabs.querySelector(".active");
-      target.focus({ preventScroll: true });
-      if (origin) origin.scrollIntoView({ block: "nearest" });
+    if (verb === "map") {
+      UI.close();
+      G.Chart.toggle(game);
       return;
     }
-    list.classList.remove("arrive");
+    if (verb === "tab" || verb === "page" || verb === "port" || verb === "item") {
+      const from = tabIndex();
+      if (verb === "tab") {
+        if (UI.tab === id || !TABS.some(t => t.id === id)) return;
+        UI.tab = id;
+      } else if (verb === "page" && id === "equipment") {
+        UI.tab = "ship";
+        focusByTab.ship = "survey";
+        choices.ship.survey = "veinScanner";
+      } else if (verb === "page" && id === "factory") {
+        factoryIndex = Number(arg);
+        delete choices.station.works;
+      } else if (verb === "port") {
+        if (!sockets.some(n => n.id === id)) return;
+        focusByTab[UI.tab] = id;
+      } else if (verb === "item") {
+        choices[UI.tab][active] = command.slice(5);
+      }
+      direction = Math.sign(tabIndex() - from);
+      enter = !!direction;
+      const changedTab = enter;
+      display.prepare(direction);
+      Dock.status = status(game);
+      UI.refresh(game);
+      list.scrollTop = changedTab ? 0 : scroll;
+      if (changedTab) UI.el.tabs.querySelector(".active").focus({ preventScroll: true });
+      else refocus(list, command);
+      return;
+    }
+    display.prepare(0);
+    confirmed = false;
     if (verb === "buy") {
       const name = id === "plasmaDrill" ? game.shipyard ? "Plasma Drill" : "Shipyard and Plasma Drill" :
         (Eco.augmentDef(id) || Object.values(Eco.UPGRADES).flat().find(d => d.id === id)).name.replace(/^Build /, "");
       const structure = Eco.STRUCTURE_IDS.includes(id);
-      Dock.status = buy(game, id, arg === "" ? undefined : game.factories[Number(arg)]) ?
+      confirmed = buy(game, id, arg === "" ? undefined : game.factories[Number(arg)]);
+      Dock.status = confirmed ?
         name + (structure ? " built · " : " fitted · ") + bankLeft(game) : name + " unavailable · Nothing spent";
     } else if (verb === "equip") {
       const def = Eco.augmentDef(id), level = Number(arg);
-      if (game.setEquipment(id, level)) {
+      confirmed = game.setEquipment(id, level);
+      if (confirmed) {
         const p = Eco.powerPreview(game.state);
         Dock.status = def.name + (level ? Eco.augmentMax(def) > 1 ? " " + ROMAN[level] + " on" : " on" : " stored") + " · " + endurance(p);
       }
     } else if (verb === "pin") {
       const site = Dock.destinations(game).find(t => t.id === id && (!arg || t.hull === arg));
       if (site && !site.disabled) {
+        confirmed = true;
         const on = G.Expedition.track(game, id, arg || undefined);
         Dock.status = (on ? "Tracking " : "Stopped tracking ") + site.label;
       } else Dock.status = "That destination is unavailable";
@@ -626,6 +611,8 @@
       const factory = game.factories[Number(id)];
       const option = G.Jobs.describe(game, factory).available?.find(o => String(o.id) === arg);
       const done = G.Jobs.assign(game, factory, arg === "" ? null : option ? option.id : arg);
+      confirmed = done !== false;
+      if (confirmed) choices.station.works = arg ? "current" : undefined;
       Dock.status = done === false ? "Job unavailable" : arg === "" ? "Factory " + (Number(id) + 1) + " recalled" : "Assigned · " + (option?.name || "Job");
     }
     UI.refresh(game);
@@ -633,22 +620,21 @@
     sub.classList.remove("confirm");
     void sub.offsetWidth;
     sub.classList.add("confirm");
-    // Save the complete transaction before the next launch. A failed
-    // write keeps the prior save and uses the normal retry/status path.
-    if (game.canvas) G.Save.save(game);
+    if (game.canvas && !G.DEV.godMode) G.Save.save(game);
     list.scrollTop = scroll;
-    refocus(list, command, verb === "job" ? "job-" + id : id);
+    refocus(list, command);
   };
 
-  // Stay on the same control. If it is gone, take the next useful one.
-  function refocus(list, command, id) {
+  function refocus(list, command) {
     const buttons = [...list.querySelectorAll("button")].filter(b => !b.disabled);
-    const line = [...list.querySelectorAll("[data-row]")].find(node => node.dataset.row === id);
-    const target = buttons.find(b => b.dataset.do === command) || line && (buttons.find(b => line.contains(b) && b.getAttribute("aria-pressed") === "true") || buttons.find(b => line.contains(b)) ||
-      buttons.find(b => line.compareDocumentPosition(b) & 4)) || UI.el.tabs.querySelector(".active") || UI.el.close;
-    target.focus({ preventScroll: true });
-    const view = line || (list.contains(target) ? target : null);
-    if (view) view.scrollIntoView({ block: "nearest" });
+    const target = buttons.find(b => b.dataset.do === command && b.dataset.offer) ||
+      buttons.find(b => b.dataset.do === command) ||
+      (command.startsWith("job:") && buttons.find(b => b.dataset.do.startsWith("job:"))) ||
+      buttons.find(b => b.dataset.do === "port:" + active);
+    target?.focus({ preventScroll: true });
+    // On short screens reveal the controls for a newly selected system.
+    const card = list.querySelector("[data-row]");
+    if (card && list.scrollHeight > list.clientHeight) card.scrollIntoView({ block: "nearest" });
   }
 
   G.Dock = Dock;

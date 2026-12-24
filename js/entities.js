@@ -286,7 +286,8 @@
     // Power brownout: at 0 energy the ship browns out and stays that way until
     // it recharges "a little" (hysteresis), so the laser/augments don't strobe
     // right at empty. The Recharger augment still works, so you can't soft-lock.
-    if (DEV.infiniteEnergy) this.brownout = false;
+    const unlimited = DEV.godMode || DEV.infiniteEnergy;
+    if (unlimited) this.brownout = false;
     else if (this.energy <= 0) this.brownout = true;
     else if (this.brownout && this.energy >= stats.energyMax * P.brownoutRecover) this.brownout = false;
     const brownout = this.brownout;
@@ -457,8 +458,8 @@
     if (firing) drain += P.energyLaser;
     drain += augDrain;
     drain -= Eco.passiveRecharge(game.state);
-    this.drainRate = src || DEV.infiniteEnergy ? 0 : drain;
-    if (DEV.infiniteEnergy) {
+    this.drainRate = src || unlimited ? 0 : drain;
+    if (unlimited) {
       this.energy = this.maxEnergy;
     } else if (src) {
       this.energy += rate * DEV.recharge * dt;

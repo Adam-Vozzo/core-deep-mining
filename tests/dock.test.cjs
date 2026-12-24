@@ -3,8 +3,52 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 global.location = { search: "" };
 const { G } = require("./helpers.cjs");
-for (const name of ["chart", "jobs", "dock"]) require("../js/" + name + ".js");
+for (const name of ["chart", "jobs", "ship-model", "station-model", "dock-display", "dock"]) require("../js/" + name + ".js");
 const { Dock, UI, Economy: Eco } = G;
+
+test("the two possible last sightings stay on opposite sides of the seam without a precise fix", () => {
+  const g = start();
+  UI.openPanel("base", g.base, g);
+  for (const sign of [-1, 1]) {
+    g.mission.bot.x = sign * 140;
+    UI.refresh(g);
+    const side = id => list().querySelector('[data-port="' + id + '"]').attributes.class.split(" ")[1];
+    assert.equal(side("signal"), sign < 0 ? "left" : "right");
+    assert.notEqual(side("seam"), side("signal"));
+    const mark = list().innerHTML.match(/data-link="signal" data-pos="([^"]+)"/)[1];
+    g.mission.bot.x *= 2;
+    UI.refresh(g);
+    assert.ok(list().innerHTML.includes('data-link="signal" data-pos="' + mark + '"'));
+    assert.equal(list().querySelector('[data-do="pin:rescue"]'), null);
+  }
+});
+
+test("the active system and its inspector quote the same purchase, including in God Mode", t => {
+  const g = start();
+  t.after(() => { G.DEV.godMode = false; });
+  UI.openPanel("base", g.base, g);
+  UI.el.tabs.children[1].listeners.click[0]();
+  press("port:cargo");
+  const buttons = () => list().querySelectorAll('button[data-do="buy:cargo"]');
+  assert.deepEqual(buttons().map(b => b.disabled), [true, true]);
+  bank(g, 28);
+  UI.refresh(g);
+  assert.deepEqual(buttons().map(b => b.disabled), [false, false]);
+  press("buy:cargo");
+  assert.equal(g.state.levels.cargo, 1);
+  assert.equal(g.state.minerals, 0);
+  G.DEV.godMode = true;
+  g.recomputeStats();
+  UI.refresh(g);
+  assert.deepEqual(buttons().map(b => b.disabled), [false, false]);
+  assert.doesNotMatch(list().innerHTML, /NaN|Infinity/);
+  assert.ok(UI.el.balances.every(el => el.textContent === "∞"));
+  press("item:siphon");
+  assert.match(text("siphon"), /Free to test/);
+  press("buy:siphon");
+  assert.equal(Eco.ownsAugment(g.state, "siphon"), true);
+  assert.equal(g.state.minerals, 0);
+});
 
 class Node {
   constructor(html = "") {
@@ -104,7 +148,7 @@ function heard(g) {
   g.recomputeStats();
 }
 
-test("every building opens the same dock at its own page, with a way back", () => {
+test("each building selects its system and the dock remembers it across tabs", () => {
   const g = start();
   heard(g);
   bank(g, 900, 40);
@@ -115,23 +159,25 @@ test("every building opens the same dock at its own page, with a way back", () =
   assert.ok(g.buyUpgrade("shipyard") && g.buyUpgrade("factory") && g.buyUpgrade("factory"));
 
   UI.openPanel("shipyard", g.shipyard, g);
-  assert.deepEqual([UI.tab, UI.page], ["ship", "equipment"]);
+  assert.deepEqual([UI.tab, UI.page], ["ship", null]);
   assert.match(text("veinScanner"), /Vein Scanner/);
-  press("page:");
-  assert.equal(UI.page, null);
-  assert.equal(document.activeElement.dataset.do, "page:equipment");
+  press("port:drive");
+  UI.el.tabs.children[0].listeners.click[0]();
+  UI.el.tabs.children[1].listeners.click[0]();
+  assert.match(text("cruiseDrive"), /Cruise Drive/);
 
   UI.openPanel("factory", g.factories[1], g);
-  assert.deepEqual([UI.tab, UI.page], ["station", "factory:1"]);
+  assert.deepEqual([UI.tab, UI.page], ["station", null]);
   assert.match(list().innerHTML, /Factory 2</);
+  press("port:factory");
+  press("item:botRange");
   press("buy:botRange:1");
   assert.deepEqual(g.factories.map(f => f.levels.botRange), [0, 1]);
-  press("page:");
-  assert.equal(document.activeElement.dataset.do, "page:factory:1");
-  // The tab itself is also a way out of a deeper page.
+  assert.equal(document.activeElement.dataset.do, "buy:botRange:1");
   press("page:factory:0");
+  UI.el.tabs.children[0].listeners.click[0]();
   UI.el.tabs.children[2].listeners.click[0]();
-  assert.equal(UI.page, null);
+  assert.ok(list().querySelector('button[data-do="buy:botRange:0"]'));
   UI.close();
   assert.equal(document.getElementById("modal-card").classList.contains("dock"), false);
 });
@@ -175,8 +221,11 @@ test("optional refits state what is left and the exact drill gap", () => {
   bank(g, 388, 12);
   UI.openPanel("base", g.base, g);
   UI.el.tabs.children[1].listeners.click[0]();
+  press("port:cargo");
   assert.match(text("cargo"), /Leaves 360 ◈ · 12 ✦\. Drill stays funded/);
+  press("port:drive");
   assert.match(text("cruiseDrive"), /Leaves 308 ◈ · 12 ✦\. Drill then needs 52 ◈ more/);
+  press("port:cargo");
   assert.match(text("cargo"), /Hold 300 → to 480/);
   const cargo = Eco.cost("cargo", 0).minerals;
   press("buy:cargo");
@@ -185,6 +234,7 @@ test("optional refits state what is left and the exact drill gap", () => {
   // A gap that existed before the purchase still counts.
   bank(g, 100, 0);
   UI.refresh(g);
+  press("port:survey");
   assert.match(text("homeNav"), /Drill then needs 284 ◈ · 8 ✦ more/);
   bank(g, 23.999, 0);
   UI.refresh(g);
@@ -238,11 +288,22 @@ test("every sellable item keeps its offer ID somewhere in the dock", () => {
   g.state.unlocked = Object.fromEntries(Eco.SPECIAL_AUGMENTS.map(id => [id, true]));
   g.spawnFactory(80, 0);
   const seen = new Set();
-  for (const [tab, page] of [["expedition", null], ["ship", null], ["ship", "equipment"], ["station", null], ["station", "factory:0"]]) {
-    UI.openPanel("base", g.base, g);
-    Object.assign(UI, { tab, page });
-    UI.refresh(g);
+  UI.openPanel("base", g.base, g);
+  const record = () => {
     for (const node of list().parse()) if (node.dataset.offer) seen.add(node.dataset.offer);
+    assert.equal(list().querySelectorAll("[data-row]").length, 1);
+    assert.doesNotMatch(list().innerHTML, /data-pos="undefined"|NaN/);
+  };
+  for (let i = 0; i < 3; i++) {
+    UI.el.tabs.children[i].listeners.click[0]();
+    for (const n of list().querySelectorAll("[data-port]")) {
+      press("port:" + n.dataset.port);
+      record();
+      for (const item of list().querySelectorAll("button").filter(b => b.dataset.do.startsWith("item:"))) {
+        press(item.dataset.do);
+        record();
+      }
+    }
   }
   const expected = [...Eco.UPGRADES.ship, ...Eco.UPGRADES.factory, ...Eco.UPGRADES.structures.filter(d => !d.dev), ...Eco.AUGMENTS].map(d => d.id);
   assert.deepEqual(expected.filter(id => !seen.has(id)), []);
@@ -252,11 +313,13 @@ test("equipment needs a yard, and an unheard survey bot has no position", () => 
   const g = start();
   bank(g, 5000, 200);
   UI.openPanel("base", g.base, g);
+  press("port:signal");
   assert.match(list().innerHTML, /last seen south(west|east)/i);
   assert.equal(list().querySelector('[data-do="pin:rescue"]'), null);
   assert.ok(!list().innerHTML.includes("Bot 04"));
-  Object.assign(UI, { tab: "ship", page: "equipment" });
-  UI.refresh(g);
+  UI.el.tabs.children[1].listeners.click[0]();
+  press("port:cargo");
+  press("item:tractor");
   assert.match(text("tractor"), /Needs Shipyard/);
   assert.equal(list().querySelector('[data-do="buy:tractor"]'), null);
   Dock.act(g, "buy:tractor");
@@ -271,12 +334,15 @@ test("calls and outposts are tracked by hull from the dock", () => {
   g.mission.heardIds = [a.id, b.id];
   g.mission.outposts = [{ id: c.id, x: c.x, y: c.y }];
   UI.openPanel("base", g.base, g);
+  press("port:signal");
+  press("item:" + b.id);
   press("pin:search:" + b.id);
   assert.equal(g.mission.pin, "search");
   assert.equal(G.Expedition.searchTarget(g).id, b.id);
   press("pin:search:" + b.id);
   assert.equal(g.mission.pin, null);
   UI.el.tabs.children[2].listeners.click[0]();
+  press("port:network");
   press("pin:outpost:" + c.id);
   assert.equal(g.mission.pin, "outpost");
   assert.match(UI.el.sub.textContent, /^Tracking /);

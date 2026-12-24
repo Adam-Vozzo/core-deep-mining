@@ -142,6 +142,7 @@
     if (data.dev) {
       // The biome is part of b31 world generation, even on an old test save.
       for (const k in G.DEV) {
+        if (k === "godMode") continue;
         if (typeof data.dev[k] !== typeof G.DEV[k]) continue;
         if (G.devMode || k === "biome" || Eco.PLAYER_SETTINGS.includes(k)) G.DEV[k] = data.dev[k];
       }
@@ -360,7 +361,8 @@
   };
 
   Game.prototype.buyAugment = function (id) {
-    if (this.mission && (!this.shipyard || !this.player.nearBase || (id === "compass" && !this.mission.rescued))) return false;
+    if (this.mission && !this.player.nearBase) return false;
+    if (this.mission && !G.DEV.godMode && (!this.shipyard || (id === "compass" && !this.mission.rescued))) return false;
     const before = this.stats.energyMax;
     const def = Eco.augmentDef(id);
     if (!def || !Eco.augmentUnlocked(this.state, def)) return false; // special must be salvaged first
@@ -499,7 +501,47 @@
     if (!this.mission) G.UI.toast("Progress reset. New core seeded.", 4000);
   };
 
+  // A test flight shares the current seed and purchases, but never writes
+  // its equipment, terrain edits, crew jobs or deliveries to either save slot.
+  Game.prototype.toggleGodMode = function () {
+    if (G.practice || G.devMode) return false;
+    if (!G.DEV.godMode) {
+      const checkpoint = G.Save.checkpoint(this);
+      if (!checkpoint) return false;
+      this._beforeTrial = checkpoint;
+      G.DEV.godMode = true;
+      this.recomputeStats();
+      this.player.energy = this.stats.energyMax;
+      this.player.brownout = false;
+      this.player.drainRate = 0;
+    } else {
+      if (!this._beforeTrial) return false;
+      // Leave current sound, motion and display preferences in place.
+      G.DEV.godMode = false;
+      try {
+        this.loadFrom({ ...this._beforeTrial, dev: undefined });
+      } catch {
+        // Never let a partial restoration reach the next autosave.
+        G.DEV.godMode = true;
+        return false;
+      }
+      this._beforeTrial = null;
+      this._lastNearBase = undefined;
+      this._botAccum = 0;
+      this.compassCatalyst = null;
+      this.particles = [];
+      this.cable.active = false;
+      this.cam?.snap(this.player.x, this.player.y, this.stats.influence, this.iw, this.ih);
+    }
+    this.player.maxEnergy = this.stats.energyMax;
+    this.player.maxCargo = this.stats.cargoCapacity;
+    this._saveTimer = 0;
+    this.input?.reset();
+    return true;
+  };
+
   Game.prototype.toggleDev = function (key) {
+    if (key === "godMode") return this.toggleGodMode();
     if (!G.devMode && !Eco.PLAYER_SETTINGS.includes(key)) return;
     G.DEV[key] = !G.DEV[key];
     if (key === "sound") {
@@ -567,7 +609,7 @@
   Game.prototype.firstTrip = function () {
     if (!this.world.starter || this.state.levels.laserPower || this.player.brownout ||
         this.mission?.linked || this.mission?.waiting || this.mission?.rescued) return null;
-    if (this.state.minerals + this.player.cargo.m >= CFG.cost.laserPower.minerals) {
+    if (G.DEV.godMode || this.state.minerals + this.player.cargo.m >= CFG.cost.laserPower.minerals) {
       return this.player.nearBase ? "fit" : "home";
     }
     return "mine";
@@ -789,10 +831,17 @@
   Game.prototype.wreckExposed = function (wr) {
     return !wr.salvaged && this.world.densityAt(wr.x, wr.y) <= this.world.cfg.threshold;
   };
-  Game.prototype.canSalvage = function (wr, x, y) {
-    if (this.mission?.linked || this.mission?.towedHull) return false;
+  function towConflict(mission) {
+    if (mission?.towedHull) return "One tow at a time. Deliver the charger to BASE first.";
+    if (mission?.linked) return "Tow line in use. Bring 04 home first.";
+    return null;
+  }
+  Game.prototype._wreckInReach = function (wr, x, y) {
     return U.dist(x, y, wr.x, wr.y) <= CFG.wreck.salvageRange * this.stats.sqrtI &&
       this.wreckExposed(wr) && !this.world.obsidianBetween(x, y, wr.x, wr.y);
+  };
+  Game.prototype.canSalvage = function (wr, x, y) {
+    return !towConflict(this.mission) && this._wreckInReach(wr, x, y);
   };
   Game.prototype._nearestBuilding = function (x, y) {
     if (this.mission) return U.dist(x, y, this.base.x, this.base.y) <= this.stats.baseRange ? this.base : null;
@@ -808,11 +857,16 @@
     return best;
   };
   Game.prototype._nearestWreck = function (x, y) {
+    // Keep prompts and targeting brackets off wrecks we can't hook.
+    if (towConflict(this.mission)) return null;
+    return this._nearestReachableWreck(x, y);
+  };
+  Game.prototype._nearestReachableWreck = function (x, y) {
     const rng = CFG.wreck.salvageRange * this.stats.sqrtI;
     let best = null,
       bd = rng;
     for (const wr of this.wrecks) {
-      if (!this.canSalvage(wr, x, y)) continue;
+      if (!this._wreckInReach(wr, x, y)) continue;
       const d = U.dist(x, y, wr.x, wr.y);
       if (d <= bd) {
         bd = d;
@@ -829,15 +883,18 @@
 
   Game.prototype.handleInput = function () {
     if (this.input.consumeInteract()) {
-      const wr = this._nearestWreck(this.player.x, this.player.y);
+      const wr = this._nearestReachableWreck(this.player.x, this.player.y);
+      const busy = towConflict(this.mission);
       const near = this._nearestBuilding(this.player.x, this.player.y);
-      if (wr) this.salvageWreck(wr);
+      if (wr && !busy) this.salvageWreck(wr);
       else if (near) {
         if (G.UI.open && G.UI.building === near) G.UI.close();
         else G.UI.openPanel(near.panel, near, this);
       } else if (this.towAvailable()) {
         G.UI.openPanel("tow", null, this);
         return;
+      } else if (wr) {
+        G.UI.toast(busy, 3000);
       } else if (!G.practice) {
         G.UI.toast("Move within range of a structure to access its controls.", 2200);
       }
@@ -866,7 +923,9 @@
         }
       }
       if (wreck) {
-        if (this.canSalvage(wreck, this.player.x, this.player.y)) this.salvageWreck(wreck);
+        const busy = towConflict(this.mission);
+        if (busy) G.UI.toast(busy, 3000);
+        else if (this._wreckInReach(wreck, this.player.x, this.player.y)) this.salvageWreck(wreck);
         else G.UI.toast("Move closer with a clear path to the wreck.", 2200);
         continue;
       }
@@ -1794,22 +1853,29 @@
       this._compass(ctx, sp.x, sp.y, rc, Math.atan2(target.y - p.y, target.x - p.x), COL.bright);
     }
     if (owns("compass") && !p.brownout) {
-      let closest = null, distance = Infinity;
-      for (const wreck of this.mission ? G.Expedition.contacts(this) : this.wrecks) {
-        if (wreck.salvaged) continue;
-        const d = U.dist2(p.x, p.y, wreck.x, wreck.y);
-        if (d < distance) {
-          closest = wreck;
-          distance = d;
-        }
-      }
-      if (closest) this._compass(ctx, sp.x, sp.y, rc * 1.35, Math.atan2(closest.y - p.y, closest.x - p.x), COL.crystal);
+      const bearing = this.wreckBearing();
+      if (bearing != null) this._compass(ctx, sp.x, sp.y, rc * 1.35, bearing, COL.crystal);
     }
     if (owns("resonance") && !p.brownout && this.compassCatalyst &&
         (!this.mission || U.dist(p.x, p.y, this.compassCatalyst.x, this.compassCatalyst.y) <= this.stats.scannerRange)) {
       const cs = cam.worldToScreen(this.compassCatalyst.x, this.compassCatalyst.y, iw, ih);
       this._compass(ctx, sp.x, sp.y, rc * 0.82, Math.atan2(cs.y - sp.y, cs.x - sp.x), COL.catalyst);
     }
+  };
+
+  // One bearing for the flight needle and the dock's physical compass.
+  Game.prototype.wreckBearing = function () {
+    const p = this.player;
+    let closest = null, distance = Infinity;
+    for (const wreck of this.mission ? G.Expedition.contacts(this) : this.wrecks) {
+      if (wreck.salvaged) continue;
+      const d = U.dist2(p.x, p.y, wreck.x, wreck.y);
+      if (d < distance) {
+        closest = wreck;
+        distance = d;
+      }
+    }
+    return closest && Math.atan2(closest.y - p.y, closest.x - p.x);
   };
 
   // A subtle arc on the hull with a small triangle pointing along `ang`.

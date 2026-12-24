@@ -500,18 +500,13 @@ button:focus-visible, input:focus-visible {
 #modal-bank:not([hidden]) {
   flex: none;
   display: grid;
-  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .65em;
   align-items: center;
   padding: .8em var(--space);
   border-bottom: 1px solid var(--panel-line);
   font-size: var(--body-size);
   font-variant-numeric: tabular-nums;
-}
-.bank-label {
-  text-transform: uppercase;
-  color: #f1c28f;
-  letter-spacing: .1em;
 }
 #modal-bank > div {
   border-left: 1px solid #683c14;
@@ -1030,112 +1025,250 @@ button:focus-visible, input:focus-visible {
   #survey-lock.closing, #survey-lock.closing::after { animation: none; }
 }
 
-/* b41 dock */
-/* The CORE dock. Everything is scoped to the card so rim shops keep their look. */
+/* b42 dock */
 #modal-card.dock {
   --amber: #ffb756;
-  --signal: #7ceadd;
+  --signal: #76eadb;
   --paper: #ffedd1;
-  --quiet: #d6b48c;
-  --hair: #4d3319;
-  --warn: #ffad8d;
-  width: min(100%, 52rem);
-  /* A fixed height keeps the three tabs under the same thumb. */
-  height: min(100%, 52rem);
-  background: #100b07;
-  border: 1px solid #7a4818;
-  border-top: 2px solid var(--amber);
-  border-radius: 3px;
+  --quiet: #dbbd94;
+  --hair: #50391e;
+  --warn: #ffac8a;
+  --body-size: clamp(14px, 1.05vw, 17px);
+  --title-size: clamp(18px, 1.4vw, 23px);
+  --inset: clamp(16px, 3vw, 52px);
+  --ease: cubic-bezier(.2,.8,.2,1);
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto auto minmax(0,1fr);
+  width: min(100%, 1480px);
+  height: min(100%, 1020px);
+  max-height: 100%;
+  background: #0d0b09;
+  border: 1px solid #865621;
+  border-radius: 2px;
   font-variant-numeric: tabular-nums;
+  isolation: isolate;
 }
+.dock #modal-head, .dock #modal-bank:not([hidden]) { grid-area: 1 / 1; z-index: 2; }
 .dock #modal-head {
-  background: linear-gradient(100deg, #2a1809, #120c07 75%);
+  padding: 9px var(--inset);
+  min-height: 68px;
+  background: linear-gradient(100deg, #26190c, #120e0a 58%);
   border-color: var(--hair);
 }
-.dock #modal-sub { min-height: 1.35em; color: #e9c79c; }
-.dock #modal-bank:not([hidden]) { border-color: var(--hair); }
-.dock #modal-bank strong { color: inherit; }
-.dock #modal-tabs { padding-top: 0; gap: 0; border-bottom: 1px solid var(--hair); }
-.dock .tab { border-bottom-color: transparent; font-size: clamp(13px, 1vw, 16px); min-height: 46px; }
-.dock .tab.active { color: var(--amber); border-color: var(--amber); }
-.dock #modal-list { flex: 1; gap: 0; padding-top: 0; }
-
-.dock button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
-.dock h2, .dock h3, .dock h4, .dock p { margin: 0; }
-.dock h2 { font-size: clamp(19px, 1.7vw, 25px); line-height: 1.2; color: var(--paper); margin: 5px 0 7px; }
-.dock .dock-title { margin: 6px 0 12px; }
-.dock p { font-size: var(--body-size); line-height: 1.42; color: var(--quiet); }
-.dock-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.dock #modal-head > div { max-width: 52%; display: flex; align-items: center; gap: 1.4em; }
+.dock #modal-title { color: var(--paper); letter-spacing: .18em; font-size: clamp(20px,2vw,30px); }
+.dock #modal-sub { font-size: var(--body-size); color: #e9c79c; margin: 0; }
+.dock #modal-close { background: #180f06; border-radius: 0; }
+.dock #modal-bank:not([hidden]) {
+  justify-self: end;
+  align-self: center;
+  margin-right: calc(var(--inset) + 70px);
+  border: 0;
+  padding: 0;
+  width: 39%;
+  gap: 0;
+  line-height: 1.15;
 }
-
-/* ---------- instruments ---------- */
-.dock-scene {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: var(--space);
-  align-items: center;
-  padding: var(--space) 0 calc(var(--space) * .6);
-}
-.dock-scope {
-  display: block;
-  width: 100%;
-  height: auto;
-  background:
-    linear-gradient(#ffb75610 1px, transparent 1px) 0 0 / 100% 24px,
-    linear-gradient(90deg, #ffb75610 1px, transparent 1px) 0 0 / 24px 100%,
-    #090705;
-  font-family: inherit;
-}
-.dock-scope text { font-size: 11.6px; }
-.dock-scope .name { font-size: 13.5px; font-weight: bold; }
-.dock-tag {
-  font-size: var(--body-size);
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--signal);
-}
-.dock-tapes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px var(--space); }
-.dock-tapes.compact { margin-top: 10px; max-width: 26em; }
-.dock-tape { display: grid; gap: 3px; align-content: start; }
-.dock-tape span { font-size: var(--body-size); color: var(--quiet); }
-.dock-tape strong { font-size: var(--title-size); color: var(--paper); white-space: nowrap; }
-.dock-tape i {
+.dock #modal-bank > div { padding-left: 1.4vw; display: block; border-color: var(--hair); }
+.dock #modal-bank strong { color: inherit; font-size: clamp(17px,1.6vw,24px); }
+#modal-bank i { font-style: normal; }
+.dock #modal-tabs {
   position: relative;
-  display: block;
-  height: 9px;
-  border-bottom: 1px solid #7b572f;
-  background: repeating-linear-gradient(90deg, #7b572f 0 1px, transparent 1px 10%) 0 100% / 100% 4px no-repeat;
+  z-index: 2;
+  background: #110e0a;
+  border-bottom: 1px solid var(--hair);
+  padding: 0;
+  gap: 0;
 }
-.dock-tape i b {
-  display: block;
-  height: 5px;
-  max-width: 100%;
+.dock #modal-tabs::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  width: calc(100% / 3);
+  height: 2px;
   background: var(--amber);
-  border-right: 2px solid var(--paper);
-  transition: width .25s ease-out;
+  box-shadow: 0 -2px 14px #ef952660;
+  transform: translateX(calc(100% * var(--tab)));
+  transition: transform .62s cubic-bezier(.44,-.08,.16,1.06);
 }
-.dock-tape.signal i b { background: var(--signal); }
-.dock .dock-caption { padding: 9px 0; }
+.dock .tab {
+  min-height: 46px;
+  border-bottom: none;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  font-size: clamp(14px,1.12vw,18px);
+}
+.dock .tab.active { color: var(--paper); background: linear-gradient(0deg,#d6801728,transparent); }
+.dock button:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.dock h4, .dock p { margin: 0; }
+.dock p { font-size: var(--body-size); line-height: 1.4; color: var(--quiet); }
+.dock-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dock #modal-list { display: block; padding: 0; position: relative; min-width: 0; overflow-x: hidden; }
+.deck { display: flex; flex-direction: column; height: 100%; }
+.deck.departing { position: absolute; width: 100%; left: 0; pointer-events: none; }
+.dock-board {
+  flex: 1 0 325px;
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+  touch-action: pan-y;
+  background: radial-gradient(ellipse at 50% 52%, #39230f80 0%, #1c150d55 40%, transparent 70%), #0a0908;
+}
+.dock-field {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle, #ecb76750 1px, transparent 1.3px) center / 80px 80px,
+    linear-gradient(#efaf4e0a 1px, transparent 1px) center / 40px 40px,
+    linear-gradient(90deg, #efaf4e0a 1px, transparent 1px) center / 40px 40px;
+  mask-image: radial-gradient(ellipse, #000 36%, #0004 80%);
+}
+.board-legend {
+  position: absolute;
+  top: 3.4%;
+  left: 5%;
+  color: #b2956e;
+  letter-spacing: .12em;
+  font-size: clamp(11px,1cqw,14px);
+}
+.board-legend span { margin-left: 1em; border-left: 1px solid #99672f; padding-left: 1em; }
+.dock-board .figure {
+  --size: min(98cqh,52cqw);
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--size);
+  height: var(--size);
+}
+.model, .leaders { display: block; width: 100%; height: 100%; }
+.spatial .figure, .spatial .dock-field { display: none; }
+.spatial .berth {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  cursor: crosshair;
+}
+.spatial .board-legend { color: #edcf9f; text-shadow: 1px 1px 2px black; }
+.spatial .leaders { opacity: var(--tracking,1); }
+.spatial .leaders g { filter: drop-shadow(0 1px 1px #000); }
+.spatial .leaders .hot { filter: drop-shadow(0 1px 1px #020505) drop-shadow(0 0 3px #58ffd248); }
+.spatial .port { background: linear-gradient(110deg,#261d14f5,#101012eb); }
+.model .heading { font-size: 11px; letter-spacing: 1px; }
+.scope-rings { color: #d99643; opacity: .52; }
+.model [data-part] { cursor: pointer; }
+.model .inspected { filter: drop-shadow(0 0 3px #86ffed99); }
+.commit .model .inspected {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dock-install .72s .16s var(--ease) both;
+}
+@keyframes dock-install {
+  0% { opacity: .15; transform: scale(.9); }
+  42% { opacity: 1; transform: scale(1.05); filter: brightness(1.45) drop-shadow(0 0 5px #86ffed); }
+  79% { transform: scale(.987); }
+  100% { transform: scale(1); }
+}
+.leaders { position: absolute; inset: 0; pointer-events: none; fill: none; }
+.leaders g { color: #dca563; stroke: currentColor; opacity: .88; }
+.leaders circle:first-of-type { fill: currentColor; stroke: #180c04; stroke-width: 1.5; }
+.leaders circle + circle { opacity: .78; }
+.leaders .hot { color: var(--signal); opacity: 1; stroke-width: 1.45; filter: drop-shadow(0 0 4px #58ffd255); }
 
-/* ---------- lists ---------- */
-.dock-section { padding-top: 14px; }
-.dock-section h3 {
+/* Each control and its line share the same physical anchor as the drawing. */
+.port {
+  --h: clamp(64px,14cqh,86px);
+  position: absolute;
+  display: flex;
+  width: 21%;
+  height: var(--h);
+  margin-top: calc(-.5 * var(--h));
+  background: linear-gradient(90deg,#322513ef,#17130fe6), #100d08;
+  border-block: 1px solid #79532e;
+  box-shadow: inset 3px 0 #be8342;
+}
+.port.left { left: 5%; }
+.port.right { right: 5%; }
+.port.band-0 { top: 21%; }
+.port.band-1 { top: 50%; }
+.port.band-2 { top: 79%; }
+.port.hot {
+  background: radial-gradient(#68ecde1c .7px,transparent .9px) 0 0 / 4px 4px,linear-gradient(90deg,#184744,#0d2221);
+  border-color: var(--signal);
+  box-shadow: inset 3px 0 var(--signal), 0 0 22px #37e1d412;
+}
+.dock .socket, .dock .quick {
+  border: 0;
+  background: none;
+  color: var(--paper);
+  border-radius: 0;
+  padding: 0;
+  touch-action: pan-y;
+}
+.dock .socket {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: var(--body-size);
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--amber);
+  text-align: left;
+  gap: 1.1cqw;
+  flex: 1;
+  padding-inline: 1.3cqw .4cqw;
+  overflow: hidden;
 }
-.dock-section h3 i { flex: 1; height: 5px; border: solid var(--hair); border-width: 1px 1px 0 0; margin-top: 5px; }
-.dock-section h3 small { font-size: .92em; font-weight: normal; letter-spacing: 0; text-transform: none; color: var(--quiet); }
+.socket > span { min-width: 0; }
+.port-icon { flex: none; width: clamp(21px,2.3cqw,35px); color: var(--amber); }
+.socket b, .socket small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.socket b { text-transform: uppercase; font-size: clamp(14px,1.38cqw,21px); letter-spacing: .08em; }
+.socket small { font-size: clamp(12px,1.13cqw,17px); margin-top: 3px; color: var(--quiet); font-weight: normal; }
+.hot .socket, .hot .socket small { color: #e7fffa; }
+.hot .port-icon { color: var(--signal); }
+.port.short .socket small { color: #ffc3a0; }
+.dock .quick { border-left: 1px solid #558985; background: var(--signal); color: #0e2422; font-size: 26px; }
+.dock .quick:disabled { color: #a5c9c1; background: #132826; cursor: default; }
+.dock .quick:enabled:focus-visible { outline-color: #061a19; }
+
+/* The selection bar and the one open work order stay below the diagram. */
+.console {
+  flex: none;
+  min-height: 186px;
+  padding: 0 var(--inset);
+  background: linear-gradient(110deg,#21180e,#100d09 75%);
+  border-top: 1px solid var(--hair);
+}
+.picker, .dock-tapes { display: flex; align-items: center; }
+.picker { flex-wrap: wrap; min-height: 47px; border-bottom: 1px solid var(--hair); }
+.picker > b {
+  color: var(--signal);
+  font-size: var(--body-size);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  padding-right: 18px;
+}
+.picker > b::before { content: "› "; }
+.dock .picker button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--quiet);
+  padding: 8px clamp(8px,1vw,18px);
+  border-radius: 0;
+  font-weight: normal;
+}
+.dock .picker button[aria-pressed=true] { background: #ffb75614; color: var(--paper); border-bottom-color: var(--amber); }
+.dock-tapes { gap: 4vw; padding: 9px var(--inset); background: #130e09; border-top: 1px solid var(--hair); }
+.dock-tape { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px; justify-content: space-between; }
+.dock-tape span, .dock .dock-caption { font-size: clamp(12px,1vw,15px); color: var(--quiet); }
+.dock-tape strong { font-size: var(--body-size); color: var(--paper); white-space: nowrap; }
+.dock-tape i {
+  flex-basis: 100%;
+  height: 5px;
+  background: repeating-linear-gradient(90deg, #a97f4d 0 1px, #49331e 1px 10%);
+}
+.dock-tape i b { display: block; height: 100%; max-width: 100%; background: var(--amber); border-right: 2px solid var(--paper); }
+.dock-tape.signal i b { background: var(--signal); }
+.dock-tapes + .dock-caption { text-align: center; padding: 1px 5px 7px; background: #130e09; }
 .dock-row {
   display: flex;
   align-items: center;
@@ -1145,8 +1278,6 @@ button:focus-visible, input:focus-visible {
   border-bottom: 1px solid #33220f;
 }
 .dock-row:last-child { border-bottom: 0; }
-.dock-row.project { padding-left: 12px; border-left: 2px solid var(--signal); margin-top: 9px; }
-.dock-row.working { padding-left: 12px; border-left: 2px solid var(--signal); }
 .dock-main { flex: 1; min-width: 0; }
 .dock-row h4 { font-size: var(--title-size); line-height: 1.3; color: var(--paper); }
 .dock-row h4 small { font-size: .8em; font-weight: normal; color: #eab678; margin-left: .35em; white-space: nowrap; }
@@ -1164,13 +1295,12 @@ button:focus-visible, input:focus-visible {
 .dock-price { display: flex; gap: .85em; font-weight: bold; font-size: max(15px, var(--title-size)); white-space: nowrap; }
 .dock-price i { font-style: normal; }
 .dock-price .insufficient { color: var(--warn); }
-.dock-pair { display: flex; gap: 8px; align-items: center; }
 .dock-btn {
   min-height: 44px;
   min-width: 44px;
   padding: 8px 15px;
   border: 1px solid #a06a2f;
-  border-radius: 3px;
+  border-radius: 0;
   background: #1d1208;
   color: var(--amber);
   font-family: inherit;
@@ -1199,62 +1329,198 @@ button:focus-visible, input:focus-visible {
 .dock-switch .dock-btn[aria-pressed=true] { position: relative; z-index: 1; }
 .dock-state { font-size: var(--body-size); color: var(--quiet); padding: 6px 0; text-align: right; }
 .dock-state.on { color: var(--signal); }
-.dock-back { padding-top: 10px; }
-.dock-back .dock-btn { border-color: transparent; background: none; padding-left: 0; }
 @media (hover: hover) {
   .dock-btn:enabled:hover { border-color: var(--paper); filter: brightness(1.14); }
+  .socket:hover, .dock .picker button:hover { background: #f9cd900f; }
+  .model [data-part]:hover { filter: brightness(1.35); }
 }
-.dock-btn:enabled:active { filter: brightness(.85); }
-
-@media (max-width: 599px) {
-  .dock-scene { grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
-  .dock-scope { max-width: 420px; margin: auto; }
-  .dock-row { flex-direction: column; align-items: stretch; gap: 9px; }
-  .dock-side { max-width: none; justify-items: stretch; }
-  /* The cyan rule marks the project. Bring its price above the fold. */
-  .dock-section:has(.project) h3 { display: none; }
-  .dock-side > .dock-state { text-align: left; padding: 0; }
-  .dock-side > .dock-btn { justify-self: start; min-width: 7.5em; }
+@container (max-width: 990px) {
+  .port { width: 23%; }
+  .port.left { left: 3%; }
+  .port.right { right: 3%; }
+  .port-icon { width: 20px; }
+  .port.hot:has(.quick) .port-icon { display: none; }
+  .dock .socket { padding-left: 1.6cqw; }
+  .board-legend { left: 3%; }
+}
+@container (max-width: 665px) {
+  .board-legend, .port-icon { display: none; }
+  .dock-board .figure { --size: min(59cqw, 74cqh); }
+  .station-view .figure { --size: min(51cqw, 73cqh); }
+  .expedition-view:not(:has(.band-1)) .figure { --size: min(76cqw, 71cqh); }
+  .port { width: 44%; --h: 57px; }
+  .port.left { left: 2.5%; }
+  .port.right { right: 2.5%; }
+  .port.band-0 { top: 11%; }
+  .port.band-2 { top: 89%; }
+  .port.band-1 { width: 22%; }
+  .band-1.left { left: 1.4%; }
+  .band-1.right { right: 1.4%; }
+  .dock .socket { padding: 0 5px 0 9px; }
+  .socket b { font-size: clamp(12px,3.55cqw,16px); letter-spacing: .025em; }
+  .socket small { font-size: clamp(11px,3.1cqw,14px); }
+  .band-1 .socket { padding: 0 1px 0 6px; }
+  .band-1 small { font-size: clamp(11px,2.92cqw,13px); white-space: normal; line-height: 1.1; }
+  .band-1 b { font-size: clamp(11px,3.2cqw,15px); }
+  .band-1 .quick { position: absolute; top: 100%; width: 100%; height: 44px; z-index: 1; border: 1px solid var(--signal); }
+  .port .quick:disabled { display: none; }
+  /* Leave a full-width window onto the berth between two instrument rows. */
+  .spatial .port {
+    width: 32%;
+    right: auto;
+    --h: 54px;
+    top: 10%;
+  }
+  .spatial .band-1.left, .spatial .band-2.left { left: 1%; }
+  .spatial .band-0.left, .spatial .band-2.right { left: 34%; }
+  .spatial .band-0.right, .spatial .band-1.right { left: 67%; }
+  .spatial .band-2, .spatial .band-1.right { top: 90%; }
+  .ship-view.spatial .band-1.right { left: 34%; }
+  .ship-view.spatial .band-2.right { left: 67%; }
+  .spatial .socket { padding: 0 2px 0 6px; }
+  .spatial .socket b { font-size: clamp(11px,3.3cqw,15px); }
+  .spatial .socket small { white-space: normal; line-height: 1.1; }
+  .spatial .port .quick {
+    position: static;
+    flex: 0 0 42px;
+    height: auto;
+    width: auto;
+    border: 0;
+    border-left: 1px solid #6fbdba;
+  }
+}
+@container (max-width: 355px) {
+  .socket b { font-size: 11.5px; }
+  .band-1 .socket b { font-size: 10.5px; }
+  .socket small { font-size: 11px; }
+}
+@media (min-width: 970px) {
+  .dock-side:has(> .dock-switch) { grid-template-columns: auto auto; align-items: center; gap: 3px 16px; }
+  .dock-side:has(> .dock-switch) .dock-buy { grid-column: 2; grid-row: 1 / 3; }
+  .dock-side:has(> .dock-switch) .dock-caption { grid-column: 1; }
+}
+@media (max-width: 850px) {
+  #modal-card.dock { --inset: 14px; --body-size: 14px; }
+  .dock #modal-head > div { display: block; max-width: 43%; }
+  .dock #modal-bank:not([hidden]) { margin-right: 72px; width: 44%; }
+  .dock #modal-bank > div { padding-left: 7px; }
+  .dock #modal-bank > div span { font-size: 12px; }
+  .dock-tapes { gap: 2vw; }
+  .dock-tape span { width: 100%; }
+}
+@media (max-width: 680px) {
+  #modal-card.dock { --inset: 11px; }
+  .dock #modal-head { min-height: 76px; padding: 8px var(--inset) 23px; }
+  .dock #modal-head > div { max-width: none; }
+  .dock #modal-sub {
+    position: absolute;
+    top: 54px;
+    font-size: 12px;
+    white-space: nowrap;
+    width: calc(100% - var(--inset) * 2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dock #modal-title { font-size: 18px; letter-spacing: .1em; }
+  .dock #modal-bank:not([hidden]) { align-self: start; width: calc(100% - 141px); margin-top: 9px; margin-right: 61px; }
+  .dock #modal-bank i { position: absolute; clip-path: inset(50%); }
+  .dock #modal-bank > div { padding-left: 6px; }
+  .dock #modal-bank > div span, .dock #modal-bank strong { font-size: clamp(13px,3.6vw,18px); }
+  .dock .tab { font-size: clamp(12px,3.3vw,14px); letter-spacing: .03em; }
+  .dock .picker > b:not(:only-child) { display: none; }
+  .dock .picker button { font-size: 13px; padding: 6px 6px; }
+  .picker { min-height: 37px; }
+  .dock-board { flex-basis: 323px; }
+  .dock-row { display: block; padding: 10px 0 14px; }
+  .dock-main { padding-bottom: 11px; }
+  .dock-row h4 small { white-space: normal; }
+  .dock-side { max-width: none; justify-items: stretch; gap: 5px; }
+  .dock-side > .dock-state { padding: 0; text-align: left; }
+  .dock-buy:has(> :only-child) { justify-content: flex-end; }
   .dock-buy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-  .dock-buy .dock-btn { flex: 0 1 auto; }
+  .dock-price { font-size: 16px; }
   .dock-switch .dock-btn { flex: 1; }
   .dock-fitted { justify-items: stretch; }
+  .dock-tape span, .dock-tape strong { font-size: 12px; }
+  .dock-tapes + .dock-caption { display: none; }
 }
-@media (max-height: 480px) {
-  .dock .tab { min-height: 44px; }
-  .dock-scope { max-width: 330px; }
+@media (max-width: 400px) {
+  .dock-tape span, .dock-tape strong { font-size: 11px; }
+  .dock-tape { flex: 1 0 0; align-self: stretch; align-content: end; }
+  .dock-tape:last-child { flex: 1.45; }
+  .dock .dock-switch .dock-btn { padding-inline: 4px; min-width: 40px; }
+}
+@media (max-height: 540px) and (min-width: 681px) {
+  .dock #modal-head { min-height: 50px; padding-block: 3px; }
+  .dock-board { flex-basis: 260px; }
+  .port { --h: 54px; }
+  .board-legend { display: none; }
 }
 
-/* ---------- lead-ins ---------- */
-@keyframes dock-line { from { stroke-dashoffset: 1; } }
-@keyframes dock-read { from { clip-path: inset(0 100% 0 0); } }
-@keyframes dock-changed { from { color: #06211d; background: var(--signal); } }
-.dock-scope .lead path:first-child { stroke-dasharray: 1; }
-.arrive .lead path:first-child { animation: dock-line .24s calc(var(--n) * 45ms) ease-out backwards; }
-.arrive .read { animation: dock-read .2s calc(.13s + var(--n) * 45ms) steps(9) backwards; }
-.arrive .dock-scene h2 { animation: dock-read .24s steps(14) backwards; }
-.dock-tape .changed { animation: dock-changed .6s ease-out; }
-.dock-scope .read-head { opacity: 0; }
-.arrive .read-head { animation: dock-scan .34s .04s ease-out; }
-.arrive .motor { animation: dock-ignite .28s .2s ease-out backwards; }
-.arrive .dock-tape i b { transform-origin: left; animation: dock-fill .32s .09s ease-out backwards; }
-.dock #modal-sub.confirm {
-  background: linear-gradient(103deg, transparent 15%, #78f5d82e, transparent 85%) no-repeat;
-  background-size: 26% 100%;
-  animation: dock-receipt .44s ease-out;
-  background-position: 140% 0;
+/* One settle on arrival, one response to input. No looping flashes. */
+.decode[data-scan] { position: relative; color: transparent; }
+.decode[data-scan]::after {
+  content: attr(data-scan);
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+  color: var(--signal);
 }
-@keyframes dock-receipt { from { background-position: -40% 0; } }
-@keyframes dock-fill { from { transform: scaleX(0); } }
-@keyframes dock-scan {
-  from { transform: translateY(0); opacity: 0; }
-  18%, 75% { opacity: .85; }
-  to { transform: translateY(73px); opacity: 0; }
+.boot .scope-rings, .boot .radar-sweep, .boot .assembly { transform-origin: 180px 180px; }
+.boot .scope-rings { animation: calibrate 1.16s var(--ease) both; }
+.boot .assembly { animation: assemble .95s cubic-bezier(.21,.79,.2,1) both; }
+.boot .radar-sweep { animation: sweep-dial 1.42s cubic-bezier(.35,.01,.2,1) both; }
+.boot .leaders path:first-child, .selecting .leaders .hot path:first-child, .route-beam {
+  stroke-dasharray: 1;
+  animation: connect .64s .2s var(--ease) both;
 }
-@keyframes dock-ignite { from { opacity: .05; } 58% { filter: brightness(1.7); } }
+.selecting .leaders .hot path { animation-delay: 0s; animation-duration: .4s; }
+.boot .port { animation: light-port .65s calc(.22s + var(--i) * .06s) var(--ease) both; }
+.boot .console { animation: settle-panel .68s .12s var(--ease) both; }
+.selecting .dock-row { animation: settle-panel .34s var(--ease) both; }
+.commit .port.hot, .dock #modal-sub.confirm, .dock-tape .changed { animation: fitted .77s var(--ease) both; }
+/* Travel from the pressed control to the actual socket. The path was
+   drawn from hardware to control, so this dash runs in reverse. */
+.leaders .feed { opacity: 0; stroke: #f4fffa; stroke-width: 3; stroke-dasharray: .13 1; }
+.commit .hot .feed { animation: fit-transfer .54s cubic-bezier(.53,.02,.22,1) both; }
+.commit .hot circle:last-child {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fit-lock .6s .33s var(--ease) both;
+}
+@keyframes fit-transfer {
+  from { stroke-dashoffset: -1; opacity: 0; }
+  20%, 80% { opacity: 1; }
+  to { stroke-dashoffset: .13; opacity: 0; }
+}
+@keyframes fit-lock {
+  0% { transform: scale(1); }
+  40% { transform: scale(2.4); opacity: .4; }
+  78% { transform: scale(.85); }
+  100% { transform: scale(1); }
+}
+@keyframes calibrate { from { opacity: 0; transform: scale(.87) rotate(-17deg); } 70% { transform: scale(1.02) rotate(2deg); } }
+@keyframes assemble {
+  0% { opacity: 0; transform: scale(.95); }
+  14% { opacity: .4; transform: scale(.935); }
+  63% { opacity: 1; transform: scale(1.015); filter: brightness(1.15); }
+  100% { transform: scale(1); }
+}
+@keyframes sweep-dial { from { transform: rotate(-230deg); opacity: 0; } 60% { opacity: 1; } }
+@keyframes connect { from { stroke-dashoffset: 1; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes light-port {
+  0% { opacity: 0; transform: translateY(6px); }
+  48% { opacity: 1; filter: brightness(1.35); transform: translateY(-1px); }
+  100% { transform: translateY(0); }
+}
+@keyframes settle-panel { from { opacity: 0; transform: translateY(12px); } }
+@keyframes fitted { 0% { filter: brightness(.9); } 28% { filter: brightness(1.45); } }
+
+.reduced-motion * { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .dock *, .dock { animation: none !important; transition: none !important; }
+  .dock *, .dock #modal-tabs::after { animation: none !important; transition: none !important; }
 }
+.reduced-motion .dock #modal-tabs::after { transition: none; }
 
 /* b41 avionics */
 /* In-flight instruments for the centre-out campaign.

@@ -2,15 +2,15 @@
 
 [Build and milestones](../ROADMAP.md) · [Demo brief](CORE_DESIGN_PROMPT.md) · [Campaign](GAME_DESIGN.md)
 
-After the unassisted run, use the [separate dock study](dock-study.html) for a second task. Ask the pilot to fund the drill, compare the scanner’s power demand and restore a charger. Record what they expected each purchase to change. The [review](BASE_AND_PROGRESSION.md) lists the baseline and follow-up experiments.
+After the unassisted run, ask the pilot to find Cruise Drive, check whether the drill will still be affordable and return to the engine. Record the first thing they tap and whether they expect the part or the **+** to make the purchase. For a second task, use Settings → God Mode to test scanner tiers, then turn it off. The [earlier dock study](dock-study.html) is available for comparison. The [review](BASE_AND_PROGRESSION.md) lists the baseline and follow-up experiments.
 
 **Question.** After the first deposit, does a pilot want to choose another bearing, make a useful connection and bring someone home? Test the central dock on its own first. The older rim campaign does not have the same content and cannot serve as a controlled comparison.
 
 ## Set up
 
-Use [b41](B41_DOCK_AND_FLIGHT.md) with a fresh browser profile for each participant. Do not reset someone else's world. Keep the default effects for the first pass unless the player prefers reduced motion or muted audio. Test one control scheme per first play. Get consent before recording. A person can stop at any time. Keep the record local, with no personal identifiers.
+Use [b44](../ROADMAP.md#play-the-current-build) with God Mode off and a fresh browser profile for each participant. Do not reset someone else's world. Keep the default effects for the first pass unless the player prefers reduced motion or muted audio. Test one control scheme per first play. Get consent before recording. A person can stop at any time. Keep the record local, with no personal identifiers.
 
-Use an observation copy per participant.
+Use an observation copy per participant. When the pilot reaches BASE, record whether they find the parked cutter from Station and connect each fitting to its location. After a purchase, ask what changed. Note any drift, obscured callouts or discomfort during camera travel and whether the 3D or 2D dock appeared.
 
 | Session | Notes |
 |---|---|

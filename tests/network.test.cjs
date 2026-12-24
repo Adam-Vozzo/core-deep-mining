@@ -219,6 +219,70 @@ test("a tow leads home, can stop at a charger and returns to the log if dropped"
   assert.equal(X.outposts(g).length, 1);
 });
 
+test("tap and E explain an occupied tow directly over another wreck, then work after delivery", t => {
+  const g = crewed();
+  const [first, second] = g.wrecks;
+  g.cssW = g.iw;
+  g.cssH = g.ih;
+  const messages = [], panels = [];
+  t.mock.method(G.UI, "toast", line => messages.push(line));
+  t.mock.method(G.UI, "openPanel", panel => panels.push(panel));
+  function interactBoth() {
+    g.cam.snap(g.player.x, g.player.y, g.stats.influence, g.iw, g.ih);
+    g.input._taps.push(g.cam.worldToScreen(second.x, second.y, g.iw, g.ih));
+    g.handleInput();
+    g.input.interactEdge = true;
+    g.handleInput();
+  }
+  claim(g, first);
+  g.world.clearCircle(second.x, second.y, 22);
+  at(g, second);
+  assert.equal(g._nearestWreck(second.x, second.y), null);
+  interactBoth();
+  assert.equal(messages.length, 2);
+  for (const line of messages) assert.match(line, /one tow.*charger.*BASE/i);
+  assert.equal(g.mission.towedHull.id, first.id);
+  assert.equal(second.salvaged, false);
+  assert.deepEqual(g.state.unlocked, {});
+
+  // A stranded pilot can still review an emergency tow here.
+  g.player.brownout = true;
+  interactBoth();
+  assert.deepEqual(panels, ["tow", "tow"]);
+  g.player.brownout = false;
+
+  at(g, g.base);
+  G.Salvage.update(g);
+  at(g, second, G.CFG.wreck.salvageRange + 5);
+  g.input._taps.push(g.cam.worldToScreen(second.x, second.y, g.iw, g.ih));
+  g.handleInput();
+  assert.match(messages.at(-1), /closer.*clear path/);
+  at(g, second);
+  g.input.interactEdge = true;
+  g.handleInput();
+  assert.equal(g.mission.towedHull.id, second.id);
+  assert.ok(second.salvaged);
+});
+
+test("an escort names 04 on both wreck interactions and retains the link", t => {
+  const g = start(), wr = g.wrecks[0];
+  const messages = [];
+  t.mock.method(G.UI, "toast", line => messages.push(line));
+  g.mission.linked = true;
+  g.world.clearCircle(wr.x, wr.y, 22);
+  at(g, wr);
+  g.cssW = g.iw;
+  g.cssH = g.ih;
+  g.cam.snap(wr.x, wr.y, g.stats.influence, g.iw, g.ih);
+  g.input._taps.push(g.cam.worldToScreen(wr.x, wr.y, g.iw, g.ih));
+  g.input.interactEdge = true;
+  g.handleInput();
+  assert.equal(messages.length, 2);
+  for (const line of messages) assert.match(line, /04 home/);
+  assert.ok(g.mission.linked);
+  assert.ok(!wr.salvaged && !g.mission.towedHull);
+});
+
 test("04 cannot link to a ship that already has a tow", () => {
   const g = start();
   g.state.augments.plasmaDrill = true;

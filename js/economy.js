@@ -81,7 +81,7 @@
       laserRange: CFG.laser.range0 * Math.pow(I, inf.rangeExp),
       carveR: CFG.laser.carveR0 * Math.pow(I, inf.carveExp),
       yield: CFG.laser.yield0 * (state.yieldMult || 1),
-      cargoCapacity: CFG.player.cargo0 * sI * (1 + 0.6 * L.cargo),
+      cargoCapacity: D.godMode ? Infinity : CFG.player.cargo0 * sI * (1 + 0.6 * L.cargo),
       baseRange: CFG.base.range0 * sI,
       energyMax: CFG.player.maxEnergy0 * sI * (1 + 0.25 * L.energyCap) * (owns("reserveCells") ? 1.4 : 1),
       recharge: CFG.player.energyRecharge * (1 + 0.35 * L.energyCap),
@@ -121,10 +121,12 @@
   };
 
   Economy.canPay = function (state, cost) {
+    if (G.DEV.godMode) return true;
     return state.minerals >= cost.minerals && state.crystals >= cost.crystals && state.catalyst >= (cost.catalyst || 0);
   };
 
   Economy.pay = function (state, cost) {
+    if (G.DEV.godMode) return;
     state.minerals -= cost.minerals;
     state.crystals -= cost.crystals;
     state.catalyst -= cost.catalyst || 0;
@@ -197,7 +199,7 @@
     return Economy.AUGMENTS.find((a) => a.id === id);
   };
   Economy.augmentUnlocked = function (state, a) {
-    return G.DEV.allAugments || !a.special || !!(state.unlocked && state.unlocked[a.id]);
+    return G.DEV.godMode || G.DEV.allAugments || !a.special || !!(state.unlocked && state.unlocked[a.id]);
   };
   // Owned level of an augment (0 = none). Boolean augments read as 0/1; leveled
   // augments store a count (old `true` saves coerce to level 1). The Unlock-All
@@ -268,7 +270,7 @@
   // drain: net charge/s spent while coasting; negative means recovering.
   // The lamp counts at full brightness. Endurance is Infinity when power never runs out.
   Economy.powerPreview = function (state) {
-    if (G.DEV.infiniteEnergy) return { thrust: Infinity, cut: Infinity, drain: 0 };
+    if (G.DEV.godMode || G.DEV.infiniteEnergy) return { thrust: Infinity, cut: Infinity, drain: 0 };
     const P = CFG.player, mods = Economy.laserMods(state);
     const energy = Economy.derive(state).energyMax;
     const passive = Economy.sensorDraw(state, 1) - Economy.passiveRecharge(state);

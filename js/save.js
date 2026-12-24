@@ -135,41 +135,43 @@
     }
   }
 
+  function encode(g) {
+    const data = {
+      v: g.world.generator === 35 ? 4 : 3,
+      generator: g.world.generator,
+      glassSeam: g.world.reflectCells ? true : undefined,
+      mission: g.mission || undefined,
+      chart: g.mission ? G.Chart?.save(g) : undefined,
+      chartTrack: g.mission ? G.Chart?.track(g) : undefined,
+      returnPath: g.mission ? G.Route.snapshot(g) : undefined,
+      t: Date.now(),
+      seed: g.world.seed,
+      econ: g.state,
+      removed: g.world.removedTotal,
+      botIncome: g.botIncomeEMA || 0,
+      energy: g.player.energy,
+      cargo: g.player.cargo,
+      dev: G.DEV,
+      player: { x: g.player.x, y: g.player.y, angle: g.player.angle },
+      factories: g.factories.map((f) => ({
+        x: f.x, y: f.y, seed: f.seed, bots: f.bots.length, levels: f.levels, carry: f.bots.map(b => b.carry),
+        jobs: g.mission ? G.Jobs?.save(f) : undefined,
+      })),
+      pickups: g.pickups,
+      shipyard: g.shipyard ? { x: g.shipyard.x, y: g.shipyard.y } : null,
+      structures: (g.structures || []).map((s) => ({ x: s.x, y: s.y, kind: s.kind })),
+      wrecksSalvaged: g.wrecks.map((w) => w.salvaged),
+      salvagedIds: g.wrecks.filter(w => w.salvaged).map(w => w.id),
+      density: packDensity(g.world),
+    };
+    if (!valid(data)) throw new Error("Invalid game state");
+    return JSON.stringify(data);
+  }
+
   Save.save = function (game) {
-    if (G.practice) return false;
-    if (protectedSlot) return false;
+    if (G.practice || G.DEV.godMode || protectedSlot) return false;
     try {
-      const g = game;
-      const data = {
-        v: g.world.generator === 35 ? 4 : 3,
-        generator: g.world.generator,
-        glassSeam: g.world.reflectCells ? true : undefined,
-        mission: g.mission || undefined,
-        chart: g.mission ? G.Chart?.save(g) : undefined,
-        chartTrack: g.mission ? G.Chart?.track(g) : undefined,
-        returnPath: g.mission ? G.Route.snapshot(g) : undefined,
-        t: Date.now(),
-        seed: g.world.seed,
-        econ: g.state,
-        removed: g.world.removedTotal,
-        botIncome: g.botIncomeEMA || 0,
-        energy: g.player.energy,
-        cargo: g.player.cargo,
-        dev: G.DEV,
-        player: { x: g.player.x, y: g.player.y, angle: g.player.angle },
-        factories: g.factories.map((f) => ({
-          x: f.x, y: f.y, seed: f.seed, bots: f.bots.length, levels: f.levels, carry: f.bots.map(b => b.carry),
-          jobs: g.mission ? G.Jobs?.save(f) : undefined,
-        })),
-        pickups: g.pickups,
-        shipyard: g.shipyard ? { x: g.shipyard.x, y: g.shipyard.y } : null,
-        structures: (g.structures || []).map((s) => ({ x: s.x, y: s.y, kind: s.kind })),
-        wrecksSalvaged: g.wrecks.map((w) => w.salvaged),
-        salvagedIds: g.wrecks.filter(w => w.salvaged).map(w => w.id),
-        density: packDensity(g.world),
-      };
-      if (!valid(data)) throw new Error("Invalid game state");
-      const raw = JSON.stringify(data);
+      const raw = encode(game);
       // Only rotate a known-good snapshot. A failed write leaves the prior save intact.
       if (lastGood) localStorage.setItem(backupKey, lastGood);
       localStorage.setItem(cfg.key, raw);
@@ -179,6 +181,18 @@
     } catch {
       status("Save failed · Check available storage. Retrying automatically.");
       return false;
+    }
+  };
+
+  // Snapshot the real flight once, before unlocking anything. Keep a
+  // detached copy so a trial can also be undone when storage is blocked.
+  Save.checkpoint = function (game) {
+    if (G.practice || G.DEV.godMode) return null;
+    if (Save.save(game)) return parse(lastGood);
+    try {
+      return parse(encode(game));
+    } catch {
+      return null;
     }
   };
 
@@ -217,7 +231,7 @@
   };
 
   Save.clear = function () {
-    if (G.practice) return false;
+    if (G.practice || G.DEV.godMode) return false;
     try {
       localStorage.removeItem(backupKey);
       localStorage.removeItem(cfg.key);

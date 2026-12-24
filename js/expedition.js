@@ -406,6 +406,7 @@
   }
 
   function ready(game, item, withCargo = false) {
+    if (G.DEV.godMode) return true;
     const s = game.state, c = game.player.cargo;
     return s.minerals + (withCargo ? c.m : 0) >= item.cost.minerals &&
       s.crystals + (withCargo ? c.c : 0) >= (item.cost.crystals || 0);

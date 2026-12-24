@@ -18,6 +18,7 @@
   }
 
   function readout(amount, compact = true) {
+    if (amount === Infinity) return "∞";
     if (amount > 0 && amount < 0.01) return "<0.01";
     return !compact || amount < 1000 ? number.format(balance(amount)) : U.formatNum(amount);
   }
@@ -45,6 +46,7 @@
         stored[i] -= due;
       }
     }
+    if (G.DEV.godMode) stored.fill(Infinity);
     return { carried, stored };
   };
 
@@ -67,7 +69,7 @@
     const fill = el.list.querySelector("#manifest-fill");
     if (fill) {
       fill.textContent = readout(carried.reduce((sum, value) => sum + value, 0)) + " / " + readout(game.stats.cargoCapacity);
-      el.list.querySelector("#manifest-power").textContent = Math.floor(p.energy) + " / " + Math.floor(game.stats.energyMax);
+      el.list.querySelector("#manifest-power").textContent = G.DEV.godMode ? "∞" : Math.floor(p.energy) + " / " + Math.floor(game.stats.energyMax);
     }
   }
 
@@ -151,7 +153,7 @@
     }
     const power = G.CFG.player.energyMove + p._augDrain + (blocked ? G.CFG.player.energyLaser : 0)
       - G.Economy.passiveRecharge(game.state);
-    const reserve = G.DEV.infiniteEnergy ? 0 : seconds * Math.max(0, power) * 1.3;
+    const reserve = G.DEV.godMode || G.DEV.infiniteEnergy ? 0 : seconds * Math.max(0, power) * 1.3;
     return { waypoint, stop, blocked, seconds, reserve, danger: p.energy <= reserve };
   };
 
@@ -179,7 +181,8 @@
       else objective = "Mine ◆ · " + remaining + " more for Laser Power";
     } else if (goal === "home") objective = game.mission && !s.levels.homeNav ?
       "Laser Power ready · Choose Home on MAP" : "Return to BASE · Laser Power ready";
-    else if (goal === "fit") objective = (game.input.mode === "keyboard" ? "Press E" : game.mission ? "Open DOCK" : "Open BUILD") + " · Fit Laser Power for " + price;
+    else if (goal === "fit") objective = (game.input.mode === "keyboard" ? "Press E" : game.mission ? "Open DOCK" : "Open BUILD") +
+      (G.DEV.godMode ? " · Fit equipment" : " · Fit Laser Power for " + price);
     else if (game.mission && !this.open && !p.brownout) objective = G.Expedition.guidance(game).text;
     if (G.practice && !this.open) {
       objective = game.input.mode === "keyboard" ? "PRACTICE · W to fly · A/D to cut" : "PRACTICE · Short drag to cut · Extend to fly";
@@ -187,7 +190,7 @@
     if (game.mission?.pin === "home" && !this.open && !p.nearBase) {
       objective = game.mission.linked ? "Bring 04 home" : "Tracking home";
     }
-    el.objective.textContent = objective;
+    el.objective.textContent = G.DEV.godMode && !this.open ? "GOD MODE" + (objective ? " · " + objective : "") : objective;
     let message = "", danger = false;
     game.homeTurn = null;
     if (!p.nearBase && !this.open) {
@@ -294,9 +297,9 @@
       b.textContent = t.name;
       const id = t.id;
       b.addEventListener("click", () => {
+        if (this.panel === "dock") return G.Dock.act(game, "tab:" + id);
         this.tab = id;
         this.page = null;
-        if (this.panel === "dock") G.Dock.arrive(game);
         this.refresh(game);
         this.el.list.scrollTop = 0;
         this.el.tabs.querySelector(".active").focus({ preventScroll: true });
@@ -312,7 +315,7 @@
     if (!this.el.bank.hidden) {
       resources.forEach(({ key }, index) => {
         const node = this.el.balances[index];
-        const value = readout(game.state[key], false);
+        const value = G.DEV.godMode ? "∞" : readout(game.state[key], false);
         if (node.textContent !== value) node.textContent = value;
       });
       this.el.bank.classList.toggle("deposit", !!game.haul);
@@ -452,6 +455,16 @@
 
   UI._renderSettings = function (game, list) {
     this.el.sub.textContent = G.devMode ? "Developer world · Separate save" : "Sound and display";
+    if (!G.devMode && !G.practice) {
+      this.el.sub.textContent = G.DEV.godMode ? "God Mode active · Progress will revert" : "Test flight, sound and display";
+      const exit = G.Save.status ? "Turn off before leaving to resume. Storage is unavailable." :
+        "Turn off or reload to return to your saved flight.";
+      list.appendChild(this._toggleRow(game, {
+        key: "godMode", name: "God Mode",
+        desc: G.DEV.godMode ? "Free upgrades, unlimited power and cargo. " + exit :
+          "Try every fitting with unlimited resources, power and cargo. Test progress is temporary.",
+      }));
+    }
     if (G.practice) {
       this.el.sub.textContent = "Practice · This room resets when you leave";
       const back = document.createElement("button");
@@ -475,7 +488,7 @@
       list.appendChild(this._toggleRow(game, def));
     }
 
-    if (G.practice) return;
+    if (G.practice || G.DEV.godMode) return;
     if (!G.devMode) {
       const practice = document.createElement("button");
       practice.className = "upg upg-name";
@@ -563,12 +576,25 @@
     const row = document.createElement("button");
     row.className = "toggle" + (on ? " on" : "");
     row.setAttribute("aria-pressed", on);
+    row.dataset.setting = def.key;
     row.innerHTML =
       '<div class="upg-main"><div class="upg-name">' + def.name + "</div>" +
       '<div class="upg-desc">' + def.desc + "</div></div>" +
       '<div class="tgl">' + (on ? "ON" : "OFF") + "</div>";
     row.addEventListener("click", () => {
-      game.toggleDev(def.key);
+      const result = game.toggleDev(def.key);
+      if (def.key === "godMode") {
+        if (!result) {
+          this.el.sub.textContent = on ? "Could not restore the flight. Saving remains paused." :
+            "Could not start a test flight. Your progress is unchanged.";
+          return;
+        }
+        this._confirmReset = false;
+        this.refresh(game);
+        this.el.list.querySelector('[data-setting="godMode"]').focus({ preventScroll: true });
+        this.updateHUD(game);
+        return;
+      }
       this.updateHUD(game);
       const enabled = !!G.DEV[def.key];
       row.classList.toggle("on", enabled);

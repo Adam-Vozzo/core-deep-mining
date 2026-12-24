@@ -269,6 +269,7 @@
     structDepot: false,
     structScanner: false,
     // cheat toggles
+    godMode: false, // temporary test flight, never restored from a save
     infiniteEnergy: false,
     magnet: false,
     autoAim: false,
@@ -306,5 +307,5 @@
   };
 
   // Build stamp (shown faintly bottom-left) to verify which build is live.
-  G.BUILD = "2026-12-22 · b41" + (G.practice ? " · PRACTICE" : G.devMode ? " · DEV" : G.outward ? " · CORE" : " · RIM");
+  G.BUILD = "2026-12-23 · b44" + (G.practice ? " · PRACTICE" : G.devMode ? " · DEV" : G.outward ? " · CORE" : " · RIM");
 })(window.G);

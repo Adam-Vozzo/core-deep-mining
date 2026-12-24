@@ -1,6 +1,6 @@
 # CORE · From the central dock to launch
 
-**Current playable build · b41 · First Rescue**
+**Current playable build · b44 · First Rescue**
 
 [Dock and flight instruments](docs/B41_DOCK_AND_FLIGHT.md) · [Campaign design](docs/GAME_DESIGN.md) · [Detailed demo brief](docs/CORE_DESIGN_PROMPT.md) · [Centre-out research](docs/CENTRE_OUT_RESEARCH.md) · [b31 historical review](docs/B31_REVIEW.md)
 
@@ -10,25 +10,33 @@
 
 Serve the repository root with any local static HTTP server and open [the game](index.html). The normal launch starts an outward world. Settings switches between that world and the old rim campaign, each with its own save. The original campaign is also available with `?rim=1`. Use `?practice=1` for a disposable cutting room and `?dev=1` for the older tuning lab.
 
-For an offline copy, run `node tools/standalone.cjs` from the repository root. Open the generated `build/CORE-First-Rescue-b41.html` in a browser. The [builder](tools/standalone.cjs) embeds the game and its assets. The file and the hosted game use separate browser storage. Keep using the same address and profile to resume a hosted run.
+For an offline copy, run `node tools/standalone.cjs` from the repository root. Open the generated `build/CORE-First-Rescue-b44.html` in a browser. The [builder](tools/standalone.cjs) embeds the game and its assets. The file and the hosted game use separate browser storage. Keep using the same address and profile to resume a hosted run.
+
+**Using the dock.** At BASE, choose Station and tap the cutter on the open deck. The camera follows it into Ship. Select a part on the model or its callout. Compare fittings underneath and press **+** on the highlighted callout to buy the selected fitting. A **Need** amount is the shortfall. Swipe the diagram or use ← and → to switch tabs. Each tab remembers the last part you inspected until you leave the dock.
+
+[Ship and Drive](docs/b44/ship.png) · [Station](docs/b44/station.png) · [Phone layout](docs/b44/phone.png) · [Expedition](docs/b42/expedition.png) · [Hangar design and research](docs/B44_HANGAR.md)
+
+**Fitted equipment.** All 18 one-off upgrades change the cutter. Tap an installed part to inspect it. Storing a tool removes it from the model. A new Shipyard adds a gantry and the first Factory lights a furnace. Reduced motion holds each view still. The [2D diagrams](docs/b43/refit.png) remain available automatically if WebGL 2 fails.
+
+**Testing equipment.** Settings → God Mode starts a temporary flight with unlimited spending, charge and cargo space. Fit any design at home. Turn the switch off to return to your checkpoint. With working browser storage, reloading also restores it. Leave God Mode off for a progression playtest.
 
 1. Hold **W** to fly, steer with **A/D**, use **E** to interact and **M** for the map. With a pointer, drag a little to turn and cut, drag farther to fly and tap a target to interact. The beam fires on contact.
 2. Return with 18 minerals for Laser Power I. Tug 09 gives a last sighting southeast or southwest of home. You can search that sector first or select Crystal on MAP and stock up.
 3. Within 340u of 04, listen for two short notes and one long one. Watch the pulses if muted. The first reception logs 04 on MAP. At 135u the pilot hears directly from the trapped ship. Bank your mined cargo at BASE.
 4. At CORE open **Dock → Expedition**. Build the Shipyard and fit the Plasma Drill in one payment of 360 minerals and 8 crystals. If the yard is built, pay 240 and 8. Energy Capacity I costs 32 minerals and adds 75 charge. Bore through the glass and fly within 25u to link.
 5. Lead 04 back to the home ring. Once both ships dock, 04 opens the longer-range wreck search.
-6. Listen within 480u of a wreck. Choose a logged contact, salvage the hull and bring its charger home. A Factory and 04 power the stop at the original hull. Bring back more parts to extend the network.
-7. Open **Station** to dispatch a helper or manage a Factory. On the Local map you can also assign a surveyed seam or troublesome bend while docked. Look for its receipt when the bot comes home.
+6. Listen within 480u of a wreck. Choose a logged contact, salvage the hull and bring its charger home. The tow line can carry one charger or escort 04. Deliver your current tow to BASE before hooking another wreck. A Factory and 04 power the stop at the original hull. Bring back more parts to extend the network.
+7. Open **Station → Jobs** to dispatch a helper or **Station → Factory** to upgrade its equipment. On the Local map you can also assign a surveyed seam or troublesome bend while docked. Look for its receipt when the bot comes home.
 
-Tap the resource symbols to compare the ship and base inventories. At home, the two rows count the transfer in opposite directions. Your funds are spendable on arrival. For manual guidance choose Home on MAP. Automatic heading and travel time come with the 24-mineral Home Navigator in the Ship tab.
+Tap the resource symbols to compare the ship and base inventories. At home, the two rows count the transfer in opposite directions. Your funds are spendable on arrival. For manual guidance choose Home on MAP. Automatic heading and travel time come with the 24-mineral Home Navigator in **Ship → Survey**.
 
-**Optional Cruise Drive.** Buy it once under BASE → Ship for 80 minerals and no crystals, before or after rescuing 04. Hold straight in a clear tunnel for up to 1.8× flight speed. Turn or release to slow down.
+**Optional Cruise Drive.** Buy it once under BASE → Ship → Drive for 80 minerals and no crystals, before or after rescuing 04. Hold straight in a clear tunnel for up to 1.8× flight speed. Turn or release to slow down.
 
 **Scope.** The first rescue works end to end. Five [distinct wall treatments](docs/CORE_DESIGN_PROMPT.md#reading-the-disc) now follow the existing rock formations. The curved boundary marks the edge at 4,000u. Surveyed terrain keeps its regional colour. Unexplored space on Whole Disc stays black. Beyond the original 2,600u there are new gallery pockets, a second fault, freight corridors and 16 more wrecks. The later rescue jobs, heat and current mechanics, carrier escorts and the final tow are proposed work. The first test is whether players find 04 by listening and then reuse their tunnels.
 
-**Returning pilots.** b41 keeps b40 cuts and equipped items. It credits retired Bot Drills levels once. Existing bots wait for jobs. Only fresh worlds gain the new ricochet seam beside 04. Open the same address and browser profile to expand an existing central save. If you brought 04 home in b39, you keep the Cruise Drive you earned. New rescues leave the drive as a separate purchase. A powered b38 relay converts to a known position for 04. Prior purchases and balances stay intact. The old mast, its recharge field and its reward are retired. The older rim campaign keeps its original size. Older builds cannot resume a converted central save.
+**Returning pilots.** b44 keeps cuts and equipped items from b40 through b43. It credits retired Bot Drills levels once. Existing bots wait for jobs. Only fresh worlds gain the new ricochet seam beside 04. Open the same address and browser profile to expand an existing central save. If you brought 04 home in b39, you keep the Cruise Drive you earned. New rescues leave the drive as a separate purchase. A powered b38 relay converts to a known position for 04. Prior purchases and balances stay intact. The old mast, its recharge field and its reward are retired. The older rim campaign keeps its original size. Older builds cannot resume a converted central save.
 
-**Try the ricochet.** In practice (`?practice=1`), fly straight into the mine until the violet glass reflects the cutter. Turn slightly to cut the side walls. In a new campaign, try the same shot on 04’s glass to work the side seam. The Plasma Drill penetrates glass. Switch it off or back on for free in **Ship → Equipment bay**.
+**Try the ricochet.** In practice (`?practice=1`), fly straight into the mine until the violet glass reflects the cutter. Turn slightly to cut the side walls. In a new campaign, try the same shot on 04’s glass to work the side seam. The Plasma Drill penetrates glass. Switch it off or back on for free in **Ship → Cutter → Plasma Drill**.
 
 ## Next playable change
 
@@ -52,7 +60,7 @@ Keep the radius fixed. The first longer expedition should make a freight tunnel 
 
 A slice ends with a playable decision, a lasting result and a way to tell whether it worked. Durations below are active play targets, including earlier chapters where stated. They are not production schedules. Each milestone ends with an explicit decision to continue, repeat or cut.
 
-### M0 · Working centre-out prototype · b41
+### M0 · Working centre-out prototype · b44
 
 | Slice | What can be played now | Evidence and next check |
 |---|---|---|
@@ -61,7 +69,7 @@ A slice ends with a playable decision, a lasting result and a way to tell whethe
 | 03 · A light in the dark | 04 broadcasts from behind the glass. Closer approaches produce faster calls, then a short message. | [Mission tests](tests/expedition.test.cjs). Leave range, reload, return with audio muted and check the same ship can be found. |
 | 04 · First Rescue | Breach the chamber and bring 04 home. A tow leaves 04 waiting. 04 extends wreck detection to 480u. Power a salvaged charger with a Factory. | [Cruise tests](tests/cruise.test.cjs) cover 30, 60 and 120 Hz. On a 750u straight return at 60 Hz, fitting Cruise Drive cut time from 15.87s to 9.10s, about 43%. Check whether buyers notice it. |
 
-**Build decision.** Invite a small playtest of b41. Keep b40 as the baseline. Check [region lighting and low power](tests/regions.test.cjs) alongside the flight tests. Record the first point of confusion before adding more instructions.
+**Build decision.** Playtest b44 against b43. Watch whether pilots find the parked cutter, select an engine and recognise the change after fitting Cruise Drive. Check [model framing and refitting](tests/hangar.test.cjs) on the smallest screen available. Check [region lighting and low power](tests/regions.test.cjs) alongside the flight tests. Record the first point of confusion before adding more instructions.
 
 **Upgrade priorities.** The [unified dock](js/dock.js) shows the bank, project shortfall, post-spend balance and endurance. Compare pilots who search first with those who buy equipment first. Check whether they understand the combined cost, know how to store a scanner for free and choose a job for their first bot. If optional spending stalls the rescue, prioritise the recovery job in slice 09.
 
